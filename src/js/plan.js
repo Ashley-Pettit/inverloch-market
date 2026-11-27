@@ -14,7 +14,7 @@ export function loadPhoto(model) {
     photoPromise = new Promise((res) => {
       const im = new Image();
       im.onload = () => res(im); im.onerror = () => res(null);
-      im.src = model.site.photo.src;
+      im.src = `${model.site.photo.src}?v=${encodeURIComponent(document.documentElement.dataset.version || 'dev')}`;
     });
   }
   return photoPromise;
@@ -31,12 +31,14 @@ export function drawPlan(ctx, model, view, o = {}) {
   const X = (u) => ox + u * s, Y = (v) => oy - v * s;
   const b = model.bounds;
   if (o.bg !== false) { ctx.fillStyle = o.bg || C.turf; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
+  if (o.group) ctx.filter = 'saturate(.7) brightness(.8)';
   if (o.photo) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(o.photo, X(b.u0), Y(b.v1), (b.u1 - b.u0) * s, (b.v1 - b.v0) * s);
   } else {
     ctx.fillStyle = C.turf; ctx.fillRect(X(b.u0), Y(b.v1), (b.u1 - b.u0) * s, (b.v1 - b.v0) * s);
   }
+  ctx.filter = 'none';
   const target = o.target || null;
   const near = new Set(target ? Object.values(target.nb).filter(Boolean).map((x) => x.id) : []);
   const poly = (st) => { ctx.beginPath(); st.corners.forEach(([u, v], i) => (i ? ctx.lineTo(X(u), Y(v)) : ctx.moveTo(X(u), Y(v)))); ctx.closePath(); };
@@ -45,6 +47,7 @@ export function drawPlan(ctx, model, view, o = {}) {
   for (const st of model.stalls) {
     if (st === target) continue;
     poly(st);
+    if (o.group) { ctx.fillStyle = o.group.has(st.id) ? C.marker : 'rgba(18,51,31,.5)'; ctx.fill(); if (o.group.has(st.id)) { ctx.lineWidth = 2.5; ctx.strokeStyle = C.marker; ctx.stroke(); } continue; }
     ctx.fillStyle = near.has(st.id) ? 'rgba(15,110,140,.86)' : 'rgba(18,51,31,.62)'; ctx.fill();
     ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.stroke();
   }
@@ -111,7 +114,7 @@ export class MapView {
   fit(b, pad = 10) {
     this.pendingFit = b; this.pendingPad = pad;
     if (!this.w) return;
-    this.view = fitView(b, this.w, this.h, pad); this.draw();
+    this.view = fitView(b, this.w, this.h - (this.opts.insetBottom || 0), pad); this.draw();
   }
   centreOn(u, v, s) {
     if (!this.w) return;
@@ -119,8 +122,16 @@ export class MapView {
     this.view = { s, ox: this.w / 2 - u * s, oy: this.h / 2 + v * s }; this.draw();
   }
   set(extra) { Object.assign(this.extra, extra); this.draw(); }
+  // keep the photo covering the whole canvas, so there's never a blank strip past its edge
+  clampView() {
+    if (!this.opts.clamp || !this.view) return;
+    const v = this.view, b = this.model.bounds, pw = (b.u1 - b.u0) * v.s, ph = (b.v1 - b.v0) * v.s;
+    v.ox = pw >= this.w ? Math.min(-b.u0 * v.s, Math.max(this.w - b.u1 * v.s, v.ox)) : (this.w - pw) / 2 - b.u0 * v.s;
+    v.oy = ph >= this.h ? Math.min(b.v1 * v.s, Math.max(this.h + b.v0 * v.s, v.oy)) : (this.h + ph) / 2 + b.v0 * v.s;
+  }
   draw() {
     if (!this.view || !this.canvas.width) return;
+    this.clampView();
     const c = this.ctx;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.w, this.h);
@@ -144,6 +155,7 @@ export class MapView {
       if (!pts.has(e.pointerId) || !this.view) return;
       const p = pos(e), prev = pts.get(e.pointerId);
       if (this.locked) { pts.set(e.pointerId, p); moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]); return; }
+      if (pts.size === 1 && this.opts.clamp && this.view.s * (this.model.bounds.u1 - this.model.bounds.u0) <= this.w + 1) { pts.set(e.pointerId, p); moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]); return; }
       if (pts.size === 1) {
         this.view.ox += p[0] - prev[0]; this.view.oy += p[1] - prev[1]; moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
       } else if (pts.size === 2) {
@@ -163,7 +175,8 @@ export class MapView {
     el.addEventListener('wheel', (e) => { if (this.locked) return; e.preventDefault(); const [x, y] = pos(e); this.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015)); this.draw(); }, { passive: false });
   }
   zoomAt(x, y, k) {
-    const v = this.view, s2 = Math.min(60, Math.max(1.5, v.s * k)); k = s2 / v.s;
+    const v = this.view, b = this.model.bounds, floor = this.opts.clamp ? Math.max(this.w / (b.u1 - b.u0), this.h / (b.v1 - b.v0)) * 0.999 : 1.5;
+    const s2 = Math.min(60, Math.max(floor, v.s * k)); k = s2 / v.s;
     v.ox = x - (x - v.ox) * k; v.oy = y - (y - v.oy) * k; v.s = s2; this.pendingFit = null;
   }
   destroy() { this.ro.disconnect(); }

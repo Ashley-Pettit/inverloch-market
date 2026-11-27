@@ -86,7 +86,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   function setMode(m) {
     S.mode = m; el.dataset.mode = m;
     if (world) world.dispose();
-    world = createWorld(model, stall, m);
+    world = createWorld(model, stall, m, { visitor: !!hooks.visitor });
     if (m === '3d' && !S.told3d) { S.told3d = true; say('Drag to look around. Pinch to zoom.', 5000); }
     if (m === '3d') loadPhoto(model).then((p) => { if (p && world && world.scene.userData.paintGround) world.scene.userData.paintGround(p); });
     $('[data-act="mode"]').textContent = m === 'ar' ? 'Switch to 3D' : 'Switch to camera';
@@ -170,7 +170,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   }
   function coach() {
     sheet.innerHTML = `<h2>How this works</h2>
-      <ol class="v-tips"><li>Hold your phone up and look around. Your site is the gold stall.</li>
+      <ol class="v-tips"><li>Hold your phone up and look around. ${hooks.visitor ? 'The stall you want' : 'Your site'} is the gold one.</li>
       <li>Follow the arrow and the distance at the bottom.</li>
       <li>Stalls sitting off the painted lines? Tap Fix my spot, then Line it up.</li></ol>
       <div class="v-row one"><button class="btn btn-primary" type="button" data-s="go">Start looking</button></div>`;
@@ -243,7 +243,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (here && !S.arrived && navigator.vibrate) navigator.vibrate(80);
     S.arrived = here;
     if (ori.kind === 'ios' && ori.compassAcc > 30 && !S.compassTold) { S.compassTold = true; say('The compass is unsure. Wave your phone in a figure 8 to settle it.', 7000); }
-    $('.v-hint').textContent = here ? "You're here. Check for your number painted on the grass, then match the gold outline to the line."
+    $('.v-hint').textContent = here ? (hooks.visitor ? "You're there." : "You're here. Check for your number painted on the grass, then match the gold outline to the line.")
       : Math.abs(rel) <= 25 ? 'Straight ahead' : Math.abs(rel) > 140 ? 'Behind you' : rel > 0 ? 'On your right' : 'On your left';
     guide.classList.toggle('here', here);
     if (S.pose === 'practice') { gpsChip.textContent = 'Practice'; gpsChip.dataset.q = 'ok'; }

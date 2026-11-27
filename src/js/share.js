@@ -1,7 +1,7 @@
 // Share links, QR codes and the share card image.
 import qrcode from '../vendor/qrcode.js';
 import { drawPlan, fitView, loadPhoto, C, STENCIL, TEXT } from './plan.js';
-import { stallTitle, nextMarketDate, formatDate } from './model.js';
+import { stallTitle, nextMarket, formatDate } from './model.js';
 
 // The public address of the stall finder (stamped in at build time), or wherever this copy is running.
 export const rootUrl = () => {
@@ -47,11 +47,11 @@ export async function makeShareCard(model, stall, url) {
   g.font = `700 60px ${TEXT}`; g.fillText('Find us at', tx, by + 78, tw);
   g.fillStyle = C.marker; g.font = `800 104px ${STENCIL}`; g.fillText(`Site ${stall.id}`, tx, by + 190, tw);
   g.fillStyle = '#fff'; g.font = `700 40px ${TEXT}`;
-  if (stall.name) g.fillText(stall.name, tx, by + 262, tw);
-  const when = nextMarketDate(model.market);
+  if (stall.name) g.fillText(stall.name, tx, by + 258, tw);
+  const nm = nextMarket(model.market);
   g.font = `700 44px ${TEXT}`; g.fillText(model.market.short || model.market.name, M, 458, W - 2 * M);
   g.font = `400 36px ${TEXT}`; g.fillStyle = 'rgba(255,255,255,.86)';
-  g.fillText(`${model.market.venue}, Inverloch${when ? `. ${formatDate(when)}, ${model.market.hours}` : ''}`, M, 510, W - 2 * M);
+  g.fillText(`${model.market.venue}, Inverloch${nm ? `. ${formatDate(nm.date)}, ${nm.hours}` : ''}`, M, 510, W - 2 * M);
 
   // map
   const mx = M, my = 560, mw = W - 2 * M, mh = Math.round(mw * (model.bounds.v1 - model.bounds.v0) / (model.bounds.u1 - model.bounds.u0));
@@ -78,8 +78,8 @@ export async function makeShareCard(model, stall, url) {
 export const canvasFile = (canvas, name) => new Promise((res) => canvas.toBlob((b) => res(b ? new File([b], name, { type: 'image/png' }) : null), 'image/png'));
 
 export function shareText(model, stall) {
-  const when = nextMarketDate(model.market);
-  return `We're at site ${stall.id} at the ${model.market.short || model.market.name}, ${model.market.venue}${when ? `, ${formatDate(when)}` : ''}. Here's the way to our stall.`;
+  const nm = nextMarket(model.market);
+  return `${stall.name ? `${stall.name} is` : "We're"} at site ${stall.id} at the ${model.market.short || model.market.name}, ${model.market.venue}${nm ? `, ${formatDate(nm.date)}` : ''}. Here's the way to ${stall.name ? 'the' : 'our'} stall.`;
 }
 
 // Must be called straight from a tap, with the file already made.

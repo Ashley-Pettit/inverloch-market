@@ -32,7 +32,7 @@ function labelSprite(text, sub, your) {
   return sp;
 }
 
-export function createWorld(model, target, mode) {
+export function createWorld(model, target, mode, opts = {}) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5a4a, 1.2));
   const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(40, 80, 30); scene.add(sun);
@@ -137,7 +137,7 @@ export function createWorld(model, target, mode) {
     beacon.position.copy(tCentre).setY(EAVE + PEAK + 9); scene.add(beacon);
     const ag = keep(new THREE.ConeGeometry(0.5, 1, 4)); ag.rotateX(Math.PI);
     arrow = new THREE.Mesh(ag, lam(0xffd21f, 1)); arrow.position.copy(tCentre); scene.add(arrow);
-    yourLabel = labelSprite(`Site ${target.id}`, target.name || 'Your site', true);
+    yourLabel = labelSprite(`Site ${target.id}`, target.name || (opts.visitor ? 'This stall' : 'Your site'), true);
     yourLabel.position.copy(tCentre).setY(EAVE + PEAK + 2.6); yourLabel.userData.k = 2; scene.add(yourLabel);
 
     if (ar) {

@@ -81,14 +81,33 @@ export const sizeText = (s) => {
   return `${r(s.w)} m wide, ${r(s.d)} m deep`;
 };
 
+// Market days, each with its own hours and set-up time. Sunday markets run 8am to 1pm,
+// or 9am to 1pm from May to August; set-up opens at 6am, or 7am from May to August.
+export function marketDays(market) {
+  return (market.dates || []).map((x) => {
+    const o = typeof x === 'string' ? { date: x } : x;
+    const [y, m, d] = o.date.split('-').map(Number);
+    const winter = m >= 5 && m <= 8;
+    return { date: new Date(y, m - 1, d), label: o.label || '', hours: o.hours || (winter ? '9am to 1pm' : '8am to 1pm'), setup: o.hours ? (o.setup || '') : (o.setup || (winter ? '7am' : '6am')) };
+  });
+}
+export function nextMarket(market, now = new Date()) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return marketDays(market).find((x) => x.date >= today) || null;
+}
+// "today", "tomorrow", or the date written out
+export function dayWord(dt, now = new Date(), long = true) {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = Math.round((dt - today) / 86400000);
+  if (diff === 0) return 'today';
+  if (diff === 1) return 'tomorrow';
+  return dt.toLocaleDateString('en-AU', long ? { weekday: 'long', day: 'numeric', month: 'long' } : { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
 export function nextMarketDate(market, now = new Date()) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  for (const iso of market.dates || []) {
-    const [y, m, d] = iso.split('-').map(Number);
-    const dt = new Date(y, m - 1, d);
-    if (dt >= today) return dt;
-  }
-  return null;
+  const n = nextMarket(market, now);
+  return n && n.date >= today ? n.date : null;
 }
 export const formatDate = (dt) => (dt ? dt.toLocaleDateString('en-AU', { weekday: 'long', day: 'numeric', month: 'long' }) : '');
 

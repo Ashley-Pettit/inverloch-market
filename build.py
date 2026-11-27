@@ -78,8 +78,17 @@ ic = Image.new("RGB", (180, 180), TURF7); d = ImageDraw.Draw(ic)
 d.rectangle((28, 34, 152, 146), outline=WHITE, width=14); d.polygon([(90, 62), (118, 118), (90, 101), (62, 118)], fill=MARK)
 ic.save(os.path.join(OUT, "img/icon-180.png"))
 
+# assets live under a/<version>/ so a new release can never be half-loaded from an old cache
+AV = f"a/{a.version}/"
+os.makedirs(os.path.join(OUT, AV), exist_ok=True)
+for folder in ("js", "css", "vendor", "fonts"): shutil.move(os.path.join(OUT, folder), os.path.join(OUT, AV, folder))
+css_path = os.path.join(OUT, AV, "css/app.css"); css = open(css_path).read()
+open(css_path, "w").write(css.replace('url("../img/sitemap.jpg")', f'url("../../../img/sitemap.jpg?v={a.version}")'))
+json.dump({"v": a.version}, open(os.path.join(OUT, "version.json"), "w"))
+
 # pages
 src = open(os.path.join(OUT, "index.html")).read()
+for ref in ('href="css/', 'src="js/', 'href="fonts/'): src = src.replace(ref, ref.replace('="', f'="{AV}'))
 def page(html, *, title, og_title, og_desc, og_img, url, stall="", base=""):
     html = html.replace('data-stall=""', f'data-stall="{stall}"').replace('data-version="dev"', f'data-version="{a.version}"').replace('data-site=""', f'data-site="{SITE}"')
     html = html.replace("<!--BASE-->", base)

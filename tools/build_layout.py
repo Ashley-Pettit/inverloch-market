@@ -63,7 +63,20 @@ stalls.sort(key=lambda s: int(s["id"]))
 pegs = [dict(id=f"{r}{i}", u=round(site(p)[0], 2), v=round(site(p)[1], 2)) for r, l in lines.items() for i, p in enumerate(l["verts"])]
 shell = site((622 * K, 355 * K))
 
-PW = 2560; small = im.resize((PW, round(H * PW / W)), Image.LANCZOS)
+def clean_map(img):
+    a = cv2.cvtColor(np.array(img), cv2.COLOR_RGB2BGR)
+    hsv = cv2.cvtColor(a, cv2.COLOR_BGR2HSV); h_, s_, v_ = [hsv[:, :, i].astype(int) for i in range(3)]
+    mask = ((h_ >= 6) & (h_ <= 32) & (s_ > 120) & (v_ > 140))
+    hh, ww = mask.shape; y0, x0 = int(hh * 0.9), int(ww * 0.64)                 # caption, bottom right
+    mask[y0:, x0:] |= (v_[y0:, x0:] > 215) & (s_[y0:, x0:] < 40)
+    pink = ((h_ >= 135) & (h_ <= 172) & (s_ > 90) & (v_ > 120)).astype(np.uint8) * 255        # the Lions' pink route lines
+    mask = cv2.dilate(mask.astype(np.uint8) * 255, np.ones((5, 5), np.uint8)) | cv2.dilate(pink, np.ones((3, 3), np.uint8))
+    out = cv2.inpaint(a, mask, 6, cv2.INPAINT_TELEA).astype(np.float32)
+    soft = cv2.GaussianBlur(pink.astype(np.float32) / 255, (0, 0), 0.8)[:, :, None] * 0.5      # redrawn as a soft white line
+    out = out * (1 - soft) + 255 * soft
+    return Image.fromarray(cv2.cvtColor(out.clip(0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB))
+
+PW = 2560; small = clean_map(im.resize((PW, round(H * PW / W)), Image.LANCZOS))
 small.save(f"{ROOT}/src/img/sitemap.jpg", quality=84, optimize=True, progressive=True)
 old = json.load(open(f"{ROOT}/src/data/market.json"))
 # Where the map sits on the ground: found by lining the site map up against satellite imagery

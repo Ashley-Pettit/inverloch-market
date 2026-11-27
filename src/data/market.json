@@ -6,30 +6,84 @@
   "short": "Inverloch Farmers Market",
   "venue": "The Glade",
   "address": "The Esplanade, Inverloch VIC 3996",
-  "hours": "8am to 1pm",
   "dates": [
-   "2026-11-29",
-   "2026-12-27",
-   "2027-01-31",
-   "2027-02-28",
-   "2027-03-21",
-   "2027-03-28",
-   "2027-04-25",
-   "2027-05-30",
-   "2027-06-27",
-   "2027-07-25",
-   "2027-08-29",
-   "2027-09-26",
-   "2027-10-31",
-   "2027-11-28"
+   {
+    "date": "2026-11-29"
+   },
+   {
+    "date": "2026-12-27"
+   },
+   {
+    "date": "2026-12-30",
+    "label": "Twilight market",
+    "hours": "3pm to 8pm"
+   },
+   {
+    "date": "2027-01-06",
+    "label": "Twilight market",
+    "hours": "3pm to 8pm"
+   },
+   {
+    "date": "2027-01-13",
+    "label": "Twilight market",
+    "hours": "3pm to 8pm"
+   },
+   {
+    "date": "2027-01-20",
+    "label": "Twilight market",
+    "hours": "3pm to 8pm"
+   },
+   {
+    "date": "2027-01-31"
+   },
+   {
+    "date": "2027-02-28"
+   },
+   {
+    "date": "2027-03-21",
+    "label": "Equinox market"
+   },
+   {
+    "date": "2027-03-28",
+    "label": "Easter market"
+   },
+   {
+    "date": "2027-04-25",
+    "hours": "1pm to 5pm"
+   },
+   {
+    "date": "2027-05-30"
+   },
+   {
+    "date": "2027-06-27"
+   },
+   {
+    "date": "2027-07-25"
+   },
+   {
+    "date": "2027-08-29"
+   },
+   {
+    "date": "2027-09-26"
+   },
+   {
+    "date": "2027-10-31"
+   },
+   {
+    "date": "2027-11-28"
+   },
+   {
+    "date": "2027-12-29",
+    "hours": "8am to 1pm"
+   }
   ],
   "info": "https://inverlochlions.au/market/",
   "setup": [
-   "Set-up opens at 6am from September to April, and at 7am from May to August.",
    "No vehicles on site while the market is open to the public.",
    "A standard site is 3 m by 3 m. Power is only on some sites."
   ],
-  "mapCredit": "Site map: Inverloch Lions Club, August 2026"
+  "mapCredit": "Site map: Inverloch Lions Club, August 2026",
+  "setupRule": "Set-up opens at 6am from September to April, and at 7am from May to August."
  },
  "geo": {
   "lat": -38.6352567,

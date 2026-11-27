@@ -240,7 +240,7 @@ function organiserView() {
     <section>
       <h2>Position in use</h2>
       <p class="mono">lat ${g.lat}, lon ${g.lon}, map-up bearing ${g.bearing}°</p>
-      <p class="fine">${model.surveyed ? 'Set by a site survey.' : 'Not surveyed yet. This is a rough placing from the park pin, with the site map assumed to point north.'}</p>
+      <p class="fine">${model.surveyed ? 'Set by a site survey.' : 'Lined up against satellite imagery, which is good to a few metres. A site survey below will tighten it.'}</p>
       ${store.get('geo') ? '<button class="btn" type="button" id="sv-clear">Forget the survey saved on this phone</button>' : ''}
     </section>
     ${footer()}

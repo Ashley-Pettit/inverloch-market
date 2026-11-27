@@ -139,7 +139,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       if (d <= (model.geoCfg.radius || 300)) {
         if (S.asked) closeSheet();                          // a late fix arrived while the practice prompt was up
         S.pose = 'real'; S.placed = false; mini.hidden = false;
-        if (!model.surveyed && !S.calLoaded) say('This site map has not been checked on the ground yet, so stalls can show a few metres out. Use <b>Fix my spot</b>, then <b>Line it up</b>.', 14000);
+        if (!model.surveyed && !S.calLoaded) say('Phone GPS drifts a few metres, so the stalls can sit a little off. Use <b>Fix my spot</b>, then <b>Line it up</b>, to pull them onto the painted lines.', 14000);
       } else if (S.asked !== 'far') { S.asked = 'far'; askPractice(`You're about ${fmtDist(d)} from ${esc(model.market.venue)}.`); }
     } else if (!S.asked && (gps.error || performance.now() - S.t0 > 10000)) {
       S.asked = 'nofix';

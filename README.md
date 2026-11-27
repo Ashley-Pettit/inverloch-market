@@ -28,6 +28,7 @@ For a new site map, replace `ref/sitemap_upload.png`, adjust the line and peg ta
 
 ## Notes
 
+- The site map was placed on the ground by matching it to satellite imagery (see `tools/build_layout.py`). A site survey from Organiser tools can replace that.
 - Positions use the phone's GPS and compass, so expect a few metres of error. "Fix my spot" and "Line it up" in the camera view let each person correct it against the painted lines.
 - Nothing is recorded or uploaded. Camera, location and motion stay on the phone.
 - The site map picture belongs to the Inverloch Lions Club.

@@ -6,13 +6,16 @@ D = json.load(open("/home/claude/inverloch-market/dist/data/market.json")); G = 
 p = math.radians(G["lat"])
 mLat = 111132.92 - 559.82*math.cos(2*p) + 1.175*math.cos(4*p) - 0.0023*math.cos(6*p)
 mLon = 111412.84*math.cos(p) - 93.5*math.cos(3*p) + 0.118*math.cos(5*p)
-def ll(u, v):   # site metres -> lat/lon (bearing 0)
-    return G["lat"] + (v - G["anchorV"]) / mLat, G["lon"] + (u - G["anchorU"]) / mLon
+B = math.radians(G["bearing"])
+def en(u, v):
+    u -= G["anchorU"]; v -= G["anchorV"]; return u * math.cos(B) + v * math.sin(B), -u * math.sin(B) + v * math.cos(B)
+def ll(u, v):   # site metres -> lat/lon
+    e, n = en(u, v); return G["lat"] + n / mLat, G["lon"] + e / mLon
 S = {s["id"]: s for s in D["stalls"]}
 def stand(sid, out=15.0, side=0.0):
     s = S[sid]; f = math.radians(s["face"]); fx, fy, rx, ry = math.sin(f), math.cos(f), math.cos(f), -math.sin(f)
     u = s["u"] + fx * (s["d"] / 2 + out) + rx * side; v = s["v"] + fy * (s["d"] / 2 + out) + ry * side
-    brg = math.degrees(math.atan2(s["u"] - u, s["v"] - v)) % 360
+    (e0, n0), (e1, n1) = en(u, v), en(s["u"], s["v"]); brg = math.degrees(math.atan2(e1 - e0, n1 - n0)) % 360
     return u, v, brg
 srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--directory", "/home/claude/inverloch-market/dist"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8); BASE = f"http://localhost:{PORT}/"; logs = []

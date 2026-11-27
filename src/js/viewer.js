@@ -51,10 +51,10 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   const S = {
     mode: null, pose: 'wait', t0: performance.now(), heading: 0, raw: 0, yawFix: null, practiceRot: 0, practice: null,
     cal: { trim: 0, off: [0, 0] }, placed: false, look: { yaw: 0, pitch: -8 }, orbit: { yaw: 0, pitch: 28, dist: 16, auto: true },
-    lining: false, stream: null, camFov: (store.get('camFov') || 64), base: null, closed: false,
+    lining: false, stream: null, arrived: false, compassTold: false, calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches, camFov: (store.get('camFov') || 64), base: null, closed: false,
   };
   let world = null, miniMap = null, spotMap = null, wake = null, noteTimer = 0;
-  const want = new THREE.Vector3(), qDev = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), Yax = new THREE.Vector3(0, 1, 0);
+  const want = new THREE.Vector3(), qGoal = new THREE.Quaternion(), qDev = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), Yax = new THREE.Vector3(0, 1, 0);
   const zee = new THREE.Vector3(0, 0, 1), eul = new THREE.Euler(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
   const fwd = new THREE.Vector3(), up = new THREE.Vector3();
   const tEN = model.toEN(stall.u, stall.v);
@@ -87,8 +87,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     S.mode = m; el.dataset.mode = m;
     if (world) world.dispose();
     world = createWorld(model, stall, m);
+    if (m === '3d' && !S.told3d) { S.told3d = true; say('Drag to look around. Pinch to zoom.', 5000); }
     if (m === '3d') loadPhoto(model).then((p) => { if (p && world && world.scene.userData.paintGround) world.scene.userData.paintGround(p); });
-    $('[data-act="mode"]').textContent = m === 'ar' ? '3D view' : 'Camera view';
+    $('[data-act="mode"]').textContent = m === 'ar' ? 'Switch to 3D' : 'Switch to camera';
     $('[data-act="line"]').hidden = $('[data-act="spot"]').hidden = m !== 'ar';
     guide.hidden = m !== 'ar'; mini.hidden = m !== 'ar' || S.pose === 'wait'; gpsChip.hidden = m !== 'ar';
     sheet.hidden = true; S.lining = false; el.classList.remove('lining');
@@ -139,7 +140,8 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       if (d <= (model.geoCfg.radius || 300)) {
         if (S.asked) closeSheet();                          // a late fix arrived while the practice prompt was up
         S.pose = 'real'; S.placed = false; mini.hidden = false;
-        if (!model.surveyed && !S.calLoaded) say('Phone GPS drifts a few metres, so the stalls can sit a little off. Use <b>Fix my spot</b>, then <b>Line it up</b>, to pull them onto the painted lines.', 14000);
+        if (!store.get('arTips')) coach();
+        else if (!S.calLoaded) say('Stalls sitting off the painted lines? Use <b>Fix my spot</b>, then <b>Line it up</b>.', 9000);
       } else if (S.asked !== 'far') { S.asked = 'far'; askPractice(`You're about ${fmtDist(d)} from ${esc(model.market.venue)}.`); }
     } else if (!S.asked && (gps.error || performance.now() - S.t0 > 10000)) {
       S.asked = 'nofix';
@@ -148,7 +150,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   }
   function askPractice(why) {
     sheet.innerHTML = `<h2>Try practice mode</h2>
-      <p>${why} Practice mode drops the market around you, with site ${esc(stall.id)} about 15 metres ahead, so you can try it out anywhere.</p>
+      <p>${why} Practice mode drops the market around you, with site ${esc(stall.id)} about 15 metres ahead. Stand still and look around to try it out.</p>
       <div class="v-row"><button class="btn btn-primary" type="button" data-s="practice">Start practice mode</button>
       <button class="btn" type="button" data-s="3d">Show the 3D view</button></div>`;
     sheet.hidden = false;
@@ -164,6 +166,16 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     S.practice = { p0, g0: gps.est ? [gps.est.e, gps.est.n] : null };
     S.pose = 'practice'; S.placed = false; mini.hidden = false;
     say('Practice mode. The stalls here are a rehearsal, not your real site.', 7000);
+    if (!store.get('arTips')) coach();
+  }
+  function coach() {
+    sheet.innerHTML = `<h2>How this works</h2>
+      <ol class="v-tips"><li>Hold your phone up and look around. Your site is the gold stall.</li>
+      <li>Follow the arrow and the distance at the bottom.</li>
+      <li>Stalls sitting off the painted lines? Tap Fix my spot, then Line it up.</li></ol>
+      <div class="v-row one"><button class="btn btn-primary" type="button" data-s="go">Start looking</button></div>`;
+    sheet.hidden = false;
+    sheet.querySelector('[data-s="go"]').onclick = () => { store.set('arTips', 1); closeSheet(); };
   }
 
   // ---------- camera pose
@@ -183,7 +195,8 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       qYaw.setFromAxisAngle(Yax, -north * DEG);
       const h0 = headingOf(qYaw.clone().multiply(qDev)); if (h0 != null) S.raw = h0;
       qYaw.setFromAxisAngle(Yax, -(north + S.cal.trim + S.practiceRot) * DEG);
-      camera.quaternion.copy(qYaw).multiply(qDev);
+      qGoal.copy(qYaw).multiply(qDev);
+      if (!S.aimed) { camera.quaternion.copy(qGoal); S.aimed = true; } else camera.quaternion.slerp(qGoal, 1 - Math.exp(-dt / 0.07));
     } else {                                                                 // no motion sensor: drag to look
       S.raw = norm360(S.look.yaw);
       eul.set(S.look.pitch * DEG, -(S.look.yaw + S.cal.trim + S.practiceRot) * DEG, 0, 'YXZ');
@@ -195,10 +208,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (S.pose === 'real' && gps.est) base = [gps.est.e, gps.est.n];
     else if (S.pose === 'practice') {
       base = [...S.practice.p0];
-      if (gps.est && S.practice.g0) {
-        const de = gps.est.e - S.practice.g0[0], dn = gps.est.n - S.practice.g0[1], r = S.practiceRot * DEG, c = Math.cos(r), s = Math.sin(r);
-        base[0] += de * c + dn * s; base[1] += -de * s + dn * c;
-      }
     }
     S.base = base;
     if (base) {
@@ -208,7 +217,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   }
   function pose3D(dt) {
     const o = S.orbit;
-    if (o.auto) o.yaw += dt * 9;
+    if (o.auto && !S.calm) o.yaw += dt * 9;
     const yaw = (stall.bearing + 25 + o.yaw) * DEG, pitch = o.pitch * DEG;
     const c = world.tCentre;
     camera.position.set(c.x + Math.sin(yaw) * Math.cos(pitch) * o.dist, 1.2 + Math.sin(pitch) * o.dist, c.z - Math.cos(yaw) * Math.cos(pitch) * o.dist);
@@ -231,7 +240,10 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     $('.v-arrow').style.transform = `rotate(${rel.toFixed(0)}deg)`;
     $('.v-dist').textContent = fmtDist(dist);
     const here = dist < Math.max(4, stall.w * 0.8);
-    $('.v-hint').textContent = here ? "You're here. Match the gold outline to the painted line."
+    if (here && !S.arrived && navigator.vibrate) navigator.vibrate(80);
+    S.arrived = here;
+    if (ori.kind === 'ios' && ori.compassAcc > 30 && !S.compassTold) { S.compassTold = true; say('The compass is unsure. Wave your phone in a figure 8 to settle it.', 7000); }
+    $('.v-hint').textContent = here ? "You're here. Check for your number painted on the grass, then match the gold outline to the line."
       : Math.abs(rel) <= 25 ? 'Straight ahead' : Math.abs(rel) > 140 ? 'Behind you' : rel > 0 ? 'On your right' : 'On your left';
     guide.classList.toggle('here', here);
     if (S.pose === 'practice') { gpsChip.textContent = 'Practice'; gpsChip.dataset.q = 'ok'; }
@@ -252,7 +264,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
     if (S.mode === 'ar') { decide(); poseAR(dt); } else pose3D(dt);
-    world.update(now / 1000, camera);
+    world.update(S.calm ? 0 : now / 1000, camera);
     if (S.mode === 'ar' && S.pose === 'wait') renderer.clear(); else renderer.render(world.scene, camera);
     hud(now);
   }
@@ -288,7 +300,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     S.lining = true; el.classList.add('lining');
     sheet.innerHTML = `<h2>Line it up</h2>
       <p>Drag sideways to swing the stalls. Drag up or down to slide them away or closer. Stop when the lines sit on the painted lines.</p>
-      <div class="v-row"><button class="btn" type="button" data-s="reset">Start over</button><button class="btn btn-primary" type="button" data-s="done">Looks right</button></div>`;
+      <div class="v-row"><button class="btn" type="button" data-s="reset">Start over</button><button class="btn btn-primary" type="button" data-s="done">Keep this</button></div>`;
     sheet.hidden = false; sheet.classList.add('low');
     sheet.querySelector('[data-s="reset"]').onclick = () => { S.cal = { trim: 0, off: [0, 0] }; S.placed = false; store.del(calKey, true); };
     sheet.querySelector('[data-s="done"]').onclick = closeSheet;
@@ -296,9 +308,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   function openSpot() {
     sheet.innerHTML = `<h2>Fix my spot</h2><p>Tap the map where you're standing right now. A line end or a path corner works best.</p>
       <canvas class="v-spot"></canvas>
-      <div class="v-row"><button class="btn btn-primary" type="button" data-s="done">Done</button></div>`;
+      <div class="v-row"><button class="btn btn-primary" type="button" data-s="done">Use this spot</button></div>`;
     sheet.hidden = false; sheet.classList.add('tall');
-    spotMap = new MapView(sheet.querySelector('canvas'), model, {});
+    spotMap = new MapView(sheet.querySelector('canvas'), model, { grab: true });
     const [u, v] = model.fromEN(camera.position.x, -camera.position.z);
     spotMap.extra = { target: stall, user: { u, v, heading: S.heading - (model.geoCfg.bearing || 0) } };
     spotMap.fit({ u0: u - 22, v0: v - 22, u1: u + 22, v1: v + 22 });

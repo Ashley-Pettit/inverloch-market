@@ -72,6 +72,11 @@ function finderView() {
       <h1>Find your stall site</h1>
       <p class="mast-sub">${marketLine()}</p>
     </header>
+    <ol class="steps">
+      <li>Pick your site number.</li>
+      <li>See it on the site map.</li>
+      <li>Follow the arrow with your camera.</li>
+    </ol>
     ${last ? `<a class="again" href="#site-${esc(last.id)}"><span class="bay bay-s">${esc(last.id)}</span><span>Back to ${esc(stallTitle(last))}</span></a>` : ''}
     <section class="pick">
       <label for="q">${named ? 'Site number or stall name' : 'Your site number'}</label>
@@ -138,7 +143,11 @@ function stallView(s) {
     <section>
       <h2>Where it is</h2>
       <canvas class="map" aria-label="Site map with site ${esc(s.id)} marked in yellow"></canvas>
-      <button class="link" type="button" data-act="zoom">Show the whole market</button>
+      <div class="map-tools">
+        <button class="btn" type="button" data-act="locate">Show where I am</button>
+        <button class="btn" type="button" data-act="zoom">Show the whole market</button>
+      </div>
+      <p class="fine" id="loc-status" role="status"></p>
       ${s.est ? '<p class="fine">The pegs for this site are hard to see on the site map, so its edges here are a best estimate. Go by the painted line on the day.</p>' : ''}
     </section>
     <section>
@@ -170,8 +179,29 @@ function stallView(s) {
   map.onTap = (u, v, st) => { if (st && st !== s) location.hash = `site-${st.id}`; };
   cleanup.push(() => map.destroy());
 
-  let file = null, alive = true;
-  cleanup.push(() => { alive = false; });
+  let file = null, alive = true, track = null;
+  cleanup.push(() => { alive = false; if (track) track.stop(); });
+  const tEN = model.toEN(s.u, s.v), locStatus = app.querySelector('#loc-status');
+  function locate(b) {
+    if (track) { track.stop(); track = null; map.set({ user: null }); b.textContent = 'Show where I am'; locStatus.textContent = ''; return; }
+    b.textContent = 'Finding you'; b.disabled = true;
+    let first = true;
+    track = new GpsTrack(model.geo);
+    track.start((t) => {
+      const [u, v] = model.fromEN(t.est.e, t.est.n), d = Math.hypot(t.est.e - tEN[0], t.est.n - tEN[1]);
+      const onSite = d <= (model.geoCfg.radius || 300);
+      map.set({ user: onSite ? { u, v, acc: t.raw.acc } : null });
+      locStatus.textContent = onSite ? `You're about ${Math.round(d)} m from your site. GPS is good to about ${Math.round(t.raw.acc)} m here.`
+        : `You're about ${d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d < 9500 ? 1 : 0)} km`} from ${model.market.venue}, so you're off this map. Try again when you arrive.`;
+      if (first) {
+        first = false; b.disabled = false; b.textContent = 'Hide where I am';
+        if (onSite) { const pad = 8; map.fit({ u0: Math.min(u, s.u) - pad, v0: Math.min(v, s.v) - pad, u1: Math.max(u, s.u) + pad, v1: Math.max(v, s.v) + pad }, 6); }
+      }
+    }, (err) => {
+      locStatus.textContent = err === 'denied' ? 'Location is switched off for this page. Allow it in your browser settings, then try again.' : "Your phone can't get a GPS fix yet. Stand in the open and try again.";
+      if (first) { track.stop(); track = null; b.disabled = false; b.textContent = 'Show where I am'; }
+    });
+  }
   makeShareCard(model, s, url).then(async (cv) => {
     if (!alive) return;
     file = await canvasFile(cv, `site-${s.id}.png`);
@@ -187,6 +217,7 @@ function stallView(s) {
     const act = b.dataset.act;
     if (act === 'ar' || act === '3d') launch(s, act, b);
     if (act === 'zoom') { wide = !wide; b.textContent = wide ? 'Zoom in on my site' : 'Show the whole market'; frame(); }
+    if (act === 'locate') locate(b);
     if (act === 'copy') copy(url, 'Link copied');
     if (act === 'share') {
       const r = await nativeShare(model, s, url, file);
@@ -249,7 +280,11 @@ function organiserView() {
   app.querySelector('.qr-box').appendChild(qc);
   app.querySelector('[data-act="saveqr"]').href = qc.toDataURL('image/png');
   const clr = app.querySelector('#sv-clear');
-  if (clr) clr.onclick = () => { store.del('geo'); store.del('geo', true); applyGeo(); route(); };
+  if (clr) clr.onclick = () => {
+    if (clr.dataset.armed) { store.del('geo'); store.del('geo', true); applyGeo(); toast('Survey forgotten on this phone'); route(); return; }
+    clr.dataset.armed = '1'; clr.textContent = 'Tap again to forget the survey'; clr.classList.add('btn-danger');
+    setTimeout(() => { if (clr.isConnected) { delete clr.dataset.armed; clr.textContent = 'Forget the survey saved on this phone'; clr.classList.remove('btn-danger'); } }, 5000);
+  };
 
   const map = new MapView(app.querySelector('.map'), model);
   const status = app.querySelector('#sv-status'), rec = app.querySelector('#sv-rec'), list = app.querySelector('#sv-list'), out = app.querySelector('#sv-out');

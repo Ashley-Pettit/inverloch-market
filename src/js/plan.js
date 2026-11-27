@@ -2,10 +2,10 @@
 // view, the AR mini-map, the share card and the ground of the 3D view.
 
 export const C = {
-  turf: '#2f6b3f', turfDark: '#12331f', paint: '#ffffff', marker: '#ffd21f', ink: '#10201a', sea: '#0f6e8c', you: '#1976ff',
+  turf: '#2f5d33', turfDark: '#12331f', paint: '#ffffff', marker: '#ffd21f', ink: '#10201a', sea: '#0f6e8c', you: '#1976ff',
 };
-export const STENCIL = '"Big Shoulders Stencil", "Arial Narrow", Impact, sans-serif';
-export const TEXT = '"Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif';
+export const TEXT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+export const STENCIL = TEXT;   // headline numerals use the same family at weight 800
 
 let photoPromise = null;
 export function loadPhoto(model) {
@@ -30,7 +30,7 @@ export function drawPlan(ctx, model, view, o = {}) {
   const { s, ox, oy } = view;
   const X = (u) => ox + u * s, Y = (v) => oy - v * s;
   const b = model.bounds;
-  if (o.bg !== false) { ctx.fillStyle = o.bg || C.turfDark; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
+  if (o.bg !== false) { ctx.fillStyle = o.bg || C.turf; ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height); }
   if (o.photo) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(o.photo, X(b.u0), Y(b.v1), (b.u1 - b.u0) * s, (b.v1 - b.v0) * s);
@@ -58,7 +58,7 @@ export function drawPlan(ctx, model, view, o = {}) {
   if (o.labels !== false) {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const st of model.stalls) {
-      const px = Math.min(st.w, st.d) * s * 0.62;
+      const px = Math.min(st.w, st.d) * s * 0.5;
       if (px < 7 && st !== target) continue;
       ctx.font = `800 ${Math.max(px, 9)}px ${STENCIL}`;
       ctx.fillStyle = st === target ? C.ink : '#fff';
@@ -124,7 +124,7 @@ export class MapView {
     const c = this.ctx;
     c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     c.clearRect(0, 0, this.w, this.h);
-    c.fillStyle = C.turfDark; c.fillRect(0, 0, this.w, this.h);
+    c.fillStyle = C.turf; c.fillRect(0, 0, this.w, this.h);
     drawPlan(c, this.model, this.view, { photo: this.photo, bg: false, ...this.extra });
   }
   toSite(x, y) { return [(x - this.view.ox) / this.view.s, (this.view.oy - y) / this.view.s]; }
@@ -137,7 +137,7 @@ export class MapView {
   bindGestures() {
     const el = this.canvas, pts = new Map();
     let moved = 0, start = null;
-    el.style.touchAction = 'none';
+    el.style.touchAction = this.opts.grab ? 'none' : 'pan-y';
     const pos = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; start = pos(e); });
     el.addEventListener('pointermove', (e) => {

@@ -47,27 +47,26 @@ def plan(w, target=None):
     return Image.alpha_composite(im, ov).convert("RGB")
 
 def bay(d, x, y, w, h, text, lw=10):
-    d.rectangle((x, y, x + w, y + h), fill=TURF5)
-    d.rectangle((x + lw // 2, y + lw // 2, x + w - lw // 2, y + h - lw // 2), outline=WHITE, width=lw)
-    f = F("Stencil-800", int(h * (0.62 if len(text) > 2 else 0.74)))
-    d.text((x + w / 2, y + h / 2 + h * 0.03), text, font=f, fill=MARK, anchor="mm")
+    d.rounded_rectangle((x, y, x + w, y + h), radius=int(h * 0.16), fill=TURF7)
+    f = F("Jakarta-800", int(h * (0.5 if len(text) > 2 else 0.6)))
+    d.text((x + w / 2, y + h / 2), text, font=f, fill=MARK, anchor="mm")
 
 def og(path, target=None):
     W, H = 1200, 630
     im = Image.new("RGB", (W, H), TURF9); d = ImageDraw.Draw(im)
     mw = 660; pm = plan(mw, target); mx, my = W - mw - 48, (H - pm.height) // 2 + 40
     im.paste(pm, (mx, my)); d.rectangle((mx - 3, my - 3, mx + mw + 2, my + pm.height + 2), outline=WHITE, width=5)
-    d.text((mx, my - 20), f"{mk['venue']}, Inverloch", font=F("Atkinson-700", 30), fill=WHITE, anchor="ls")
+    d.text((mx, my - 20), f"{mk['venue']}, Inverloch", font=F("Jakarta-600", 30), fill=WHITE, anchor="ls")
     if target:
         bay(d, 48, 60, 300, 230, target["id"])
-        d.text((48, 356), "Find us at", font=F("Atkinson-700", 44), fill=WHITE, anchor="ls")
-        d.text((48, 462), f"SITE {target['id']}", font=F("Stencil-800", 110), fill=MARK, anchor="ls")
-        if target.get("name"): d.text((48, 508), target["name"][:26], font=F("Atkinson-700", 32), fill=WHITE, anchor="ls")
+        d.text((48, 356), "Find us at", font=F("Jakarta-600", 44), fill=WHITE, anchor="ls")
+        d.text((48, 452), f"Site {target['id']}", font=F("Jakarta-800", 92), fill=MARK, anchor="ls")
+        if target.get("name"): d.text((48, 508), target["name"][:26], font=F("Jakarta-600", 32), fill=WHITE, anchor="ls")
     else:
         bay(d, 48, 60, 300, 230, "?")
-        d.text((48, 372), "Find your", font=F("Stencil-800", 84), fill=WHITE, anchor="ls")
-        d.text((48, 456), "stall site", font=F("Stencil-800", 84), fill=MARK, anchor="ls")
-    d.text((48, 566), mk["short"], font=F("Atkinson-700", 32), fill=WHITE, anchor="ls")
+        d.text((48, 380), "Find your", font=F("Jakarta-800", 72), fill=WHITE, anchor="ls")
+        d.text((48, 462), "stall site", font=F("Jakarta-800", 72), fill=MARK, anchor="ls")
+    d.text((48, 566), mk["short"], font=F("Jakarta-600", 32), fill=WHITE, anchor="ls")
     im.save(path, quality=84, optimize=True)
 
 os.makedirs(os.path.join(OUT, "og"), exist_ok=True)
@@ -106,13 +105,13 @@ if SITE:
     qr.save(os.path.join(OUT, "img/entry-qr.png"), scale=20, border=3, dark=INK)
     W, H = 1654, 2339
     po = Image.new("RGB", (W, H), TURF9); d = ImageDraw.Draw(po)
-    d.text((W / 2, 210), "STALLHOLDERS", font=F("Stencil-800", 180), fill=WHITE, anchor="mm")
-    d.text((W / 2, 390), "Find your site", font=F("Stencil-800", 180), fill=MARK, anchor="mm")
+    d.text((W / 2, 210), "Stallholders", font=F("Jakarta-800", 150), fill=WHITE, anchor="mm")
+    d.text((W / 2, 390), "Find your site", font=F("Jakarta-800", 150), fill=MARK, anchor="mm")
     q = Image.open(os.path.join(OUT, "img/entry-qr.png")).convert("RGB").resize((840, 840), Image.NEAREST)
     po.paste(q, ((W - 840) // 2, 520)); d.rectangle(((W - 840) // 2 - 8, 512, (W + 840) // 2 + 7, 1367), outline=WHITE, width=8)
-    d.text((W / 2, 1470), "Scan with your phone camera,", font=F("Atkinson-700", 60), fill=WHITE, anchor="mm")
-    d.text((W / 2, 1552), "pick your site number, and follow the arrow.", font=F("Atkinson-700", 60), fill=WHITE, anchor="mm")
+    d.text((W / 2, 1470), "Scan with your phone camera,", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
+    d.text((W / 2, 1552), "pick your site number, and follow the arrow.", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
     pm = plan(1180); po.paste(pm, ((W - 1180) // 2, 1650)); d.rectangle(((W - 1180) // 2 - 4, 1646, (W + 1180) // 2 + 3, 1650 + pm.height + 3), outline=WHITE, width=5)
-    d.text((W / 2, H - 80), SITE.replace("https://", "").rstrip("/"), font=F("Atkinson-700", 46), fill=WHITE, anchor="mm")
+    d.text((W / 2, H - 80), SITE.replace("https://", "").rstrip("/"), font=F("Jakarta-600", 46), fill=WHITE, anchor="mm")
     po.save(os.path.join(OUT, "poster.png"), optimize=True)
 print(f"built {OUT}: {len(stalls)} stall pages, version {a.version}, site {SITE or '(relative)'}")

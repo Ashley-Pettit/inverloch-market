@@ -37,16 +37,15 @@ export async function makeShareCard(model, stall, url) {
 
   // painted bay with the site number
   const bx = M, by = 70, bw = 380, bh = 300;
-  g.fillStyle = C.turf; g.fillRect(bx, by, bw, bh);
-  g.lineWidth = 14; g.strokeStyle = '#fff'; g.strokeRect(bx + 7, by + 7, bw - 14, bh - 14);
+  g.fillStyle = '#1f5a36'; g.beginPath(); if (g.roundRect) g.roundRect(bx, by, bw, bh, 48); else g.rect(bx, by, bw, bh); g.fill();
   g.fillStyle = C.marker; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.font = `800 ${stall.id.length > 2 ? 190 : 230}px ${STENCIL}`; g.fillText(stall.id, bx + bw / 2, by + bh / 2 + 14);
+  g.font = `800 ${stall.id.length > 2 ? 150 : 190}px ${STENCIL}`; g.fillText(stall.id, bx + bw / 2, by + bh / 2 + 8);
 
   // words
   const tx = bx + bw + 44, tw = W - tx - M;
   g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.fillStyle = '#fff';
   g.font = `700 60px ${TEXT}`; g.fillText('Find us at', tx, by + 78, tw);
-  g.fillStyle = C.marker; g.font = `800 132px ${STENCIL}`; g.fillText(`SITE ${stall.id}`, tx, by + 196, tw);
+  g.fillStyle = C.marker; g.font = `800 104px ${STENCIL}`; g.fillText(`Site ${stall.id}`, tx, by + 190, tw);
   g.fillStyle = '#fff'; g.font = `700 40px ${TEXT}`;
   if (stall.name) g.fillText(stall.name, tx, by + 262, tw);
   const when = nextMarketDate(model.market);

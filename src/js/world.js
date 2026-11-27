@@ -24,8 +24,8 @@ function labelSprite(text, sub, your) {
     g.fillStyle = your ? C.ink : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     if (sub) {
       g.font = `700 44px ${TEXT}`; g.fillText(sub, W / 2, 54, W - 40);
-      g.font = `800 92px ${STENCIL}`; g.fillText(text, W / 2, 128, W - 40);
-    } else { g.font = `800 96px ${STENCIL}`; g.fillText(text, W / 2, H / 2 + 6, W - 24); }
+      g.font = `800 78px ${STENCIL}`; g.fillText(text, W / 2, 126, W - 40);
+    } else { g.font = `800 76px ${STENCIL}`; g.fillText(text, W / 2, H / 2 + 4, W - 24); }
   });
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, depthWrite: false, transparent: true }));
   sp.renderOrder = your ? 12 : 10; sp.userData.aspect = W / H;
@@ -90,15 +90,15 @@ export function createWorld(model, target, mode) {
   }
   const nbIds = new Set(target ? Object.values(target.nb).filter(Boolean).map((s) => s.id) : []);
   gazebos(others.filter((s) => nbIds.has(s.id)), 0xffffff, 0x0f6e8c, ar ? 0.86 : 1);
-  gazebos(others.filter((s) => !nbIds.has(s.id)), 0xffffff, 0x2f6b3f, ar ? 0.42 : 1);
+  if (!ar) gazebos(others.filter((s) => !nbIds.has(s.id)), 0xffffff, 0x2f6b3f, 1);
 
   // ---- number labels
   const labels = [];
   for (const st of others) {
     const nb = nbIds.has(st.id);
     const sp = labelSprite(st.id, nb && st.name ? st.name : null, false);
-    sp.position.copy(P(st.u, st.v, EAVE + PEAK + (nb ? 0.9 : 0.6)));
-    sp.userData.k = nb ? 1.25 : 1; labels.push(sp); scene.add(sp);
+    sp.position.copy(P(st.u, st.v, ar && !nb ? 1.1 : EAVE + PEAK + (nb ? 0.9 : 0.6)));
+    sp.userData.k = nb ? 1.25 : ar ? 0.62 : 1; labels.push(sp); scene.add(sp);
   }
 
   // ---- your site
@@ -121,11 +121,11 @@ export function createWorld(model, target, mode) {
     const floor = add(keep(new THREE.PlaneGeometry(1, 1)), floorMat, 0, 0.02, 0, w, d, 1); floor.rotation.x = -Math.PI / 2;
     const signTex = keep(canvasTex(512, 96, (g, W, H) => {
       g.fillStyle = C.ink; g.fillRect(0, 0, W, H); g.fillStyle = C.marker; g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = `800 78px ${STENCIL}`; g.fillText(`SITE ${target.id}`, W / 2, H / 2 + 5, W - 30);
+      g.font = `800 62px ${STENCIL}`; g.fillText(`SITE ${target.id}`, W / 2, H / 2 + 4, W - 30);
     }));
     add(keep(new THREE.PlaneGeometry(1, 1)), keep(new THREE.MeshBasicMaterial({ map: signTex })), 0, EAVE - 0.14, d / 2 + 0.06, Math.min(w, 3) * 0.86, 0.26, 1);
     const frontTex = keep(canvasTex(512, 128, (g, W, H) => {
-      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 104px ${STENCIL}`;
+      g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 88px ${STENCIL}`;
       g.lineWidth = 10; g.strokeStyle = 'rgba(16,32,26,.9)'; g.strokeText('FRONT', W / 2, H / 2 + 8); g.fillText('FRONT', W / 2, H / 2 + 8);
     }));
     const fg = keep(new THREE.PlaneGeometry(2.2, 0.55)); fg.rotateX(-Math.PI / 2);
@@ -137,7 +137,7 @@ export function createWorld(model, target, mode) {
     beacon.position.copy(tCentre).setY(EAVE + PEAK + 9); scene.add(beacon);
     const ag = keep(new THREE.ConeGeometry(0.5, 1, 4)); ag.rotateX(Math.PI);
     arrow = new THREE.Mesh(ag, lam(0xffd21f, 1)); arrow.position.copy(tCentre); scene.add(arrow);
-    yourLabel = labelSprite(`SITE ${target.id}`, target.name || 'Your site', true);
+    yourLabel = labelSprite(`Site ${target.id}`, target.name || 'Your site', true);
     yourLabel.position.copy(tCentre).setY(EAVE + PEAK + 2.6); yourLabel.userData.k = 2; scene.add(yourLabel);
 
     if (ar) {
@@ -174,7 +174,7 @@ export function createWorld(model, target, mode) {
     for (const sp of labels) {
       const dist = sp.position.distanceTo(cam.position), h = clamp(dist * 0.036, 0.42, 3.2) * sp.userData.k;
       sp.scale.set(h * sp.userData.aspect, h, 1);
-      sp.visible = dist < (ar ? 70 : 400);
+      sp.visible = dist < (ar ? 45 : 400);
     }
     if (!target) return;
     const dist = tCentre.distanceTo(cam.position);

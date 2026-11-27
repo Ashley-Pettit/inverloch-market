@@ -32,4 +32,4 @@ For a new site map, replace `ref/sitemap_upload.png`, adjust the line and peg ta
 - Positions use the phone's GPS and compass, so expect a few metres of error. "Fix my spot" and "Line it up" in the camera view let each person correct it against the painted lines.
 - Nothing is recorded or uploaded. Camera, location and motion stay on the phone.
 - The site map picture belongs to the Inverloch Lions Club.
-- Fonts: Big Shoulders Stencil and Atkinson Hyperlegible (SIL Open Font Licence). three.js and qrcode-generator are MIT licensed.
+- Font: Plus Jakarta Sans (SIL Open Font Licence). three.js and qrcode-generator are MIT licensed.

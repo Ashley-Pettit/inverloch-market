@@ -82,7 +82,7 @@ a.bay:active { background: var(--turf-900); }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- camera / 3D viewer ---------- */
-.viewer { position: fixed; inset: 0; z-index: 50; background: #000; color: #fff; overflow: hidden; user-select: none; -webkit-user-select: none; }
+.viewer { position: fixed; inset: 0; z-index: 50; touch-action: manipulation; background: #000; color: #fff; overflow: hidden; user-select: none; -webkit-user-select: none; }
 .viewer[data-mode="3d"] { background: linear-gradient(#8fc4e6, #dbeef3 62%, #cfe6ee); }
 .v-cam, .v-gl, .v-drag { position: absolute; inset: 0; width: 100%; height: 100%; }
 .v-cam { object-fit: cover; }

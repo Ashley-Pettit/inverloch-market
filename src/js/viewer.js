@@ -10,7 +10,7 @@ const fmtDist = (d) => (d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d
 
 export function openViewer(model, stall, mode, perms, hooks = {}) {
   const el = document.createElement('div');
-  el.className = 'viewer';
+  el.className = 'viewer'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Camera and 3D view of ${stallTitle(stall)}`);
   el.innerHTML = `
     <video class="v-cam" playsinline muted autoplay></video>
     <canvas class="v-gl"></canvas>
@@ -120,7 +120,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       say(motion === 'denied' ? 'Motion access is off, so drag the picture to look around. Reload the page and allow motion to fix that.'
         : 'No motion sensor found, so drag the picture to look around.', 12000);
     }, 2500);
-    try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* not supported */ }
+    try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch (e) { /* not supported */ }
     const saved = store.get(calKey, true);
     if (saved && Date.now() - saved.t < 45 * 60000) { S.cal = { trim: saved.trim, off: saved.off }; S.calLoaded = true; }
   }
@@ -328,7 +328,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   mini.addEventListener('click', openSpot);
   function close() {
     if (S.closed) return; S.closed = true;
-    cancelAnimationFrame(raf); stopSensors(); window.removeEventListener('resize', resize);
+    cancelAnimationFrame(raf); stopSensors(); window.removeEventListener('resize', resize); document.removeEventListener('visibilitychange', wake_up);
     if (miniMap) miniMap.destroy(); if (spotMap) spotMap.destroy();
     if (world) world.dispose(); renderer.dispose();
     el.remove(); document.documentElement.classList.remove('viewer-open');
@@ -337,9 +337,24 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   }
   $('.v-close').addEventListener('click', close);
   window.addEventListener('resize', resize);
+  async function wake_up() {
+    if (S.closed || document.hidden || S.mode !== 'ar') return;
+    const dead = !S.stream || S.stream.getVideoTracks().every((t) => t.readyState === 'ended');
+    if (dead) {
+      try {
+        const st = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+        if (S.closed || S.mode !== 'ar') { st.getTracks().forEach((t) => t.stop()); return; }
+        S.stream = st; video.srcObject = st;
+      } catch (e) { say('The camera stopped. Close this view and open it again.', 0); return; }
+    }
+    video.play().catch(() => {}); resize();
+    if (!wake && navigator.wakeLock) { try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* not supported */ } }
+  }
+  document.addEventListener('visibilitychange', wake_up);
 
   if (mode === 'ar') startAR(perms || grabPermissions()); else setMode('3d');
   raf = requestAnimationFrame(frame);
+  $('.v-close').focus({ preventScroll: true });
   window.__viewer = { S, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
   return { close };
 }

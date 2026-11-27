@@ -92,51 +92,50 @@ export function drawPlan(ctx, model, view, o = {}) {
 }
 
 // Pan and zoom map on a canvas element.
+//
+// The photo always covers the whole canvas: drags past an edge stretch a little and spring back,
+// a flick coasts to a stop, and pinching can't shrink the photo smaller than the canvas.
+// On maps inside the page, an up or down swipe scrolls the page; sideways or two-finger drags move the map.
+// Maps opened with { grab: true } take every gesture.
+const MAX_S = 60;
+const reduced = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 export class MapView {
   constructor(canvas, model, opts = {}) {
     Object.assign(this, { canvas, model, opts, view: null, photo: null, extra: {}, onTap: null, locked: !!opts.locked });
+    this.vel = [0, 0]; this.tween = null; this.raf = 0; this.dragging = false; this.focus = null; this.hinted = 0;
     this.ctx = canvas.getContext('2d');
+    if (opts.controls && canvas.parentNode) this.addControls();
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(canvas);
-    loadPhoto(model).then((p) => { this.photo = p; this.draw(); });
-    this.bindGestures();
+    loadPhoto(model).then((p) => { this.photo = p; this.requestDraw(); });
+    if (!this.locked) this.bindGestures();
     this.resize();
+    (window.__maps = window.__maps || []).push(this);
   }
-  resize() {
-    const r = this.canvas.getBoundingClientRect();
-    if (!r.width || !r.height) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-    this.w = r.width; this.h = r.height;
-    this.canvas.width = Math.round(r.width * dpr); this.canvas.height = Math.round(r.height * dpr); this.dpr = dpr;
-    if (this.pendingFit || !this.view) this.fit(this.pendingFit || this.model.bounds, this.pendingPad);
-    this.draw();
+  addControls() {
+    const wrap = document.createElement('div');
+    wrap.className = `map-wrap ${this.opts.wrapClass || ''}`;
+    this.canvas.parentNode.insertBefore(wrap, this.canvas); wrap.appendChild(this.canvas);
+    wrap.insertAdjacentHTML('beforeend', '<div class="map-zoom"><button type="button" aria-label="Zoom in">+</button><button type="button" aria-label="Zoom out">&minus;</button></div><div class="map-hint" aria-hidden="true">Use two fingers to move the map</div>');
+    const [zin, zout] = wrap.querySelectorAll('.map-zoom button');
+    zin.addEventListener('click', () => this.zoomBy(1.8));
+    zout.addEventListener('click', () => this.zoomBy(1 / 1.8));
+    this.wrap = wrap; this.hint = wrap.querySelector('.map-hint');
   }
-  fit(b, pad = 10) {
-    this.pendingFit = b; this.pendingPad = pad;
-    if (!this.w) return;
-    this.view = fitView(b, this.w, this.h - (this.opts.insetBottom || 0), pad); this.draw();
+
+  // ----- geometry
+  minScale() { const b = this.model.bounds; return Math.max(this.w / (b.u1 - b.u0), this.h / (b.v1 - b.v0)); }
+  limits(s = this.view.s) {
+    const b = this.model.bounds, pw = (b.u1 - b.u0) * s, ph = (b.v1 - b.v0) * s;
+    const cx = (this.w - pw) / 2 - b.u0 * s, cy = (this.h + ph) / 2 + b.v0 * s;
+    return { x: pw >= this.w ? [this.w - b.u1 * s, -b.u0 * s] : [cx, cx], y: ph >= this.h ? [this.h + b.v0 * s, b.v1 * s] : [cy, cy] };
   }
-  centreOn(u, v, s) {
-    if (!this.w) return;
-    this.pendingFit = null;
-    this.view = { s, ox: this.w / 2 - u * s, oy: this.h / 2 + v * s }; this.draw();
-  }
-  set(extra) { Object.assign(this.extra, extra); this.draw(); }
-  // keep the photo covering the whole canvas, so there's never a blank strip past its edge
-  clampView() {
-    if (!this.opts.clamp || !this.view) return;
-    const v = this.view, b = this.model.bounds, pw = (b.u1 - b.u0) * v.s, ph = (b.v1 - b.v0) * v.s;
-    v.ox = pw >= this.w ? Math.min(-b.u0 * v.s, Math.max(this.w - b.u1 * v.s, v.ox)) : (this.w - pw) / 2 - b.u0 * v.s;
-    v.oy = ph >= this.h ? Math.min(b.v1 * v.s, Math.max(this.h + b.v0 * v.s, v.oy)) : (this.h + ph) / 2 + b.v0 * v.s;
-  }
-  draw() {
-    if (!this.view || !this.canvas.width) return;
-    this.clampView();
-    const c = this.ctx;
-    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    c.clearRect(0, 0, this.w, this.h);
-    c.fillStyle = C.turf; c.fillRect(0, 0, this.w, this.h);
-    drawPlan(c, this.model, this.view, { photo: this.photo, bg: false, ...this.extra });
+  // the nearest view that keeps the photo covering the canvas, holding the same centre point
+  clampTarget(v) {
+    const s = Math.min(MAX_S, Math.max(this.minScale(), v.s));
+    const cu = (this.w / 2 - v.ox) / v.s, cv = (v.oy - this.h / 2) / v.s, L = this.limits(s);
+    return { s, ox: Math.min(L.x[1], Math.max(L.x[0], this.w / 2 - cu * s)), oy: Math.min(L.y[1], Math.max(L.y[0], this.h / 2 + cv * s)) };
   }
   toSite(x, y) { return [(x - this.view.ox) / this.view.s, (this.view.oy - y) / this.view.s]; }
   stallAt(u, v) {
@@ -145,39 +144,203 @@ export class MapView {
       return Math.abs(du * st.r[0] + dv * st.r[1]) <= st.w / 2 && Math.abs(du * st.f[0] + dv * st.f[1]) <= st.d / 2;
     }) || null;
   }
-  bindGestures() {
-    const el = this.canvas, pts = new Map();
-    let moved = 0, start = null;
-    el.style.touchAction = this.opts.grab ? 'none' : 'pan-y';
-    const pos = (e) => { const r = el.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
-    el.addEventListener('pointerdown', (e) => { el.setPointerCapture(e.pointerId); pts.set(e.pointerId, pos(e)); moved = 0; start = pos(e); });
-    el.addEventListener('pointermove', (e) => {
-      if (!pts.has(e.pointerId) || !this.view) return;
-      const p = pos(e), prev = pts.get(e.pointerId);
-      if (this.locked) { pts.set(e.pointerId, p); moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]); return; }
-      if (pts.size === 1 && this.opts.clamp && this.view.s * (this.model.bounds.u1 - this.model.bounds.u0) <= this.w + 1) { pts.set(e.pointerId, p); moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]); return; }
-      if (pts.size === 1) {
-        this.view.ox += p[0] - prev[0]; this.view.oy += p[1] - prev[1]; moved += Math.hypot(p[0] - prev[0], p[1] - prev[1]);
-      } else if (pts.size === 2) {
-        const other = [...pts.entries()].find(([id]) => id !== e.pointerId)[1];
-        const d0 = Math.hypot(prev[0] - other[0], prev[1] - other[1]), d1 = Math.hypot(p[0] - other[0], p[1] - other[1]);
-        if (d0 > 0) this.zoomAt((p[0] + other[0]) / 2, (p[1] + other[1]) / 2, d1 / d0);
-        moved += 10;
-      }
-      pts.set(e.pointerId, p); this.pendingFit = null; this.draw();
-    });
-    const up = (e) => {
-      if (!pts.has(e.pointerId)) return;
-      pts.delete(e.pointerId);
-      if (moved < 8 && start && this.onTap && this.view) { const [u, v] = this.toSite(...start); this.onTap(u, v, this.stallAt(u, v)); }
+
+  // ----- moving the view
+  fit(b, pad = 10, animate = false) {
+    this.pendingFit = b; this.pendingPad = pad;
+    if (!this.w) return;
+    this.go(this.clampTarget(fitView(b, this.w, this.h - (this.opts.insetBottom || 0), pad)), animate);
+  }
+  centreOn(u, v, s, animate = false) {
+    if (!this.w) return;
+    this.pendingFit = null;
+    this.go(this.clampTarget({ s, ox: this.w / 2 - u * s, oy: this.h / 2 + v * s }), animate);
+  }
+  zoomBy(k) {
+    if (!this.view) return;
+    this.pendingFit = null;
+    const v = this.view, x = this.w / 2, y = this.h / 2;
+    this.go(this.clampTarget({ s: v.s * k, ox: x - (x - v.ox) * k, oy: y - (y - v.oy) * k }), true);
+  }
+  go(target, animate) {
+    this.tween = null; this.vel = [0, 0];
+    if (animate && this.view && !reduced()) this.tween = { from: { ...this.view }, to: target, t0: performance.now(), ms: 320 };
+    else this.view = target;
+    this.requestDraw();
+  }
+  panBy(dx, dy) {
+    const v = this.view, L = this.limits();
+    const give = (val, lim, d) => {
+      const over = val < lim[0] ? lim[0] - val : val > lim[1] ? val - lim[1] : 0;
+      const outward = (d < 0 && val + d < lim[0]) || (d > 0 && val + d > lim[1]);
+      return outward ? d * 0.5 / (1 + over / 40) : d;          // past the edge the map stretches, it doesn't slide
     };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', (e) => pts.delete(e.pointerId));
-    el.addEventListener('wheel', (e) => { if (this.locked) return; e.preventDefault(); const [x, y] = pos(e); this.zoomAt(x, y, Math.exp(-e.deltaY * 0.0015)); this.draw(); }, { passive: false });
+    v.ox += give(v.ox, L.x, dx); v.oy += give(v.oy, L.y, dy);
   }
-  zoomAt(x, y, k) {
-    const v = this.view, b = this.model.bounds, floor = this.opts.clamp ? Math.max(this.w / (b.u1 - b.u0), this.h / (b.v1 - b.v0)) * 0.999 : 1.5;
-    const s2 = Math.min(60, Math.max(floor, v.s * k)); k = s2 / v.s;
-    v.ox = x - (x - v.ox) * k; v.oy = y - (y - v.oy) * k; v.s = s2; this.pendingFit = null;
+  zoomRaw(x, y, k) { const v = this.view; v.ox = x - (x - v.ox) * k; v.oy = y - (y - v.oy) * k; v.s *= k; }
+  pinch(x, y, k) {
+    const s = this.view.s;
+    if (k < 1 && s < this.minScale()) k = 1 - (1 - k) * 0.3;
+    if (k > 1 && s > MAX_S) k = 1 + (k - 1) * 0.3;
+    this.zoomRaw(x, y, k); this.focus = [x, y];
   }
-  destroy() { this.ro.disconnect(); }
+
+  // ----- animation: tweens, flick momentum and spring-back at the edges
+  requestDraw() {
+    if (this.raf) return;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame((t) => this.tick(t));
+  }
+  stopMotion() { this.tween = null; this.vel = [0, 0]; }
+  tick(t) {
+    this.raf = 0;
+    if (!this.view || !this.w) return;
+    const dt = Math.max(1, Math.min(48, t - this.last)); this.last = t;
+    let more = false;
+    if (this.tween) {
+      const { from, to, t0, ms } = this.tween, k = Math.min(1, (t - t0) / ms), e = 1 - (1 - k) ** 3, W = this.w / 2, H = this.h / 2;
+      const c0 = [(W - from.ox) / from.s, (from.oy - H) / from.s], c1 = [(W - to.ox) / to.s, (to.oy - H) / to.s];
+      const s = from.s * (to.s / from.s) ** e, cu = c0[0] + (c1[0] - c0[0]) * e, cv = c0[1] + (c1[1] - c0[1]) * e;
+      this.view = k < 1 ? { s, ox: W - cu * s, oy: H + cv * s } : { ...to };
+      if (k < 1) more = true; else this.tween = null;
+    } else if (!this.dragging) more = this.settle(dt);
+    this.paint();
+    if (more) { this.raf = requestAnimationFrame((tt) => this.tick(tt)); }
+  }
+  settle(dt) {
+    const v = this.view; let more = false;
+    const minS = this.minScale(), goal = Math.min(MAX_S, Math.max(minS, v.s));
+    if (Math.abs(goal - v.s) > goal * 0.0005) {
+      const f = this.focus || [this.w / 2, this.h / 2];
+      const s2 = Math.abs(goal - v.s) < goal * 0.004 ? goal : v.s + (goal - v.s) * (1 - Math.exp(-dt / 70));
+      this.zoomRaw(f[0], f[1], s2 / v.s); more = true;
+    }
+    const L = this.limits();
+    ['ox', 'oy'].forEach((ax, i) => {
+      const lim = i ? L.y : L.x;
+      if (this.vel[i]) v[ax] += this.vel[i] * dt;
+      const back = v[ax] < lim[0] ? lim[0] - v[ax] : v[ax] > lim[1] ? lim[1] - v[ax] : 0;
+      this.vel[i] *= Math.exp(-dt / (back ? 36 : 330));
+      if (Math.abs(this.vel[i]) < 0.015) this.vel[i] = 0;
+      if (back && !this.vel[i]) v[ax] += Math.abs(back) < 0.5 ? back : back * (1 - Math.exp(-dt / 85));
+      if (this.vel[i] || Math.abs(back) >= 0.5) more = true;
+    });
+    return more;
+  }
+
+  // ----- drawing
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.5), ow = this.w, oh = this.h;
+    this.w = r.width; this.h = r.height; this.dpr = dpr;
+    this.canvas.width = Math.round(r.width * dpr); this.canvas.height = Math.round(r.height * dpr);
+    if (this.pendingFit || !this.view) this.fit(this.pendingFit || this.model.bounds, this.pendingFit ? this.pendingPad : 0);
+    else { const v = this.view; v.ox += (this.w - ow) / 2; v.oy += (this.h - oh) / 2; this.view = this.clampTarget(v); }
+    this.paint();
+  }
+  set(extra) { Object.assign(this.extra, extra); this.requestDraw(); }
+  draw() { this.requestDraw(); }
+  paint() {
+    if (!this.view || !this.canvas.width) return;
+    const c = this.ctx;
+    c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    c.fillStyle = C.turf; c.fillRect(0, 0, this.w, this.h);
+    drawPlan(c, this.model, this.view, { photo: this.photo, bg: false, ...this.extra });
+  }
+  showHint() {
+    if (!this.hint || this.hinted) return;
+    const L = this.limits(); if (L.y[1] - L.y[0] < 2) return;       // nothing to move up or down anyway
+    this.hinted = 1; this.hint.classList.add('on'); setTimeout(() => this.hint && this.hint.classList.remove('on'), 1600);
+  }
+
+  // ----- gestures
+  bindGestures() {
+    const el = this.canvas, grab = !!this.opts.grab;
+    el.style.touchAction = grab ? 'none' : 'pan-y';
+    el.addEventListener('gesturestart', (e) => e.preventDefault());   // stop iOS zooming the page on a pinch
+    const pos = (p) => { const r = el.getBoundingClientRect(); return [p.clientX - r.left, p.clientY - r.top]; };
+    let mode = null, start = null, last = null, moved = 0, t0 = 0, pinched = false, samples = [], pinchD = 0, pinchC = null, mouse = null;
+    const sample = (p) => { const now = performance.now(); samples.push([now, p[0], p[1]]); while (samples.length > 2 && now - samples[0][0] > 80) samples.shift(); };
+    const begin = () => { this.stopMotion(); this.dragging = true; this.pendingFit = null; this.focus = null; };
+    const release = () => {
+      this.dragging = false;
+      const z = samples[samples.length - 1], a = samples[0];
+      if (samples.length > 1 && z[0] - a[0] > 0 && performance.now() - z[0] < 70) {
+        this.vel = [(z[1] - a[1]) / (z[0] - a[0]), (z[2] - a[2]) / (z[0] - a[0])];
+        const sp = Math.hypot(...this.vel); if (sp > 3) this.vel = this.vel.map((q) => q * 3 / sp);
+      }
+      samples = []; this.requestDraw();
+    };
+    const tap = (p) => { if (this.onTap && this.view) { const [u, v] = this.toSite(...p); this.onTap(u, v, this.stallAt(u, v)); } };
+
+    el.addEventListener('touchstart', (e) => {
+      const ts = e.touches;
+      if (ts.length === 1) {
+        mode = grab ? 'pan' : null; start = last = pos(ts[0]); moved = 0; t0 = performance.now(); pinched = false; samples = []; sample(start);
+        if (grab) begin(); else { this.stopMotion(); this.requestDraw(); }
+      } else if (ts.length === 2) {
+        e.preventDefault(); begin(); mode = 'pinch'; pinched = true; samples = [];
+        const a = pos(ts[0]), b = pos(ts[1]); pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); pinchC = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      }
+    }, { passive: false });
+    el.addEventListener('touchmove', (e) => {
+      if (!this.view || mode === 'page') return;
+      const ts = e.touches;
+      if (mode === 'pinch') {
+        if (ts.length < 2) return;
+        e.preventDefault();
+        const a = pos(ts[0]), b = pos(ts[1]), d = Math.hypot(a[0] - b[0], a[1] - b[1]), c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+        this.panBy(c[0] - pinchC[0], c[1] - pinchC[1]);
+        if (pinchD > 0) this.pinch(c[0], c[1], d / pinchD);
+        pinchD = d; pinchC = c; sample(c); this.requestDraw(); return;
+      }
+      if (ts.length !== 1) return;
+      const p = pos(ts[0]);
+      if (!mode) {                                                    // page maps: the first real move decides
+        const dx = p[0] - start[0], dy = p[1] - start[1];
+        if (Math.hypot(dx, dy) < 7) return;
+        if (Math.abs(dy) > Math.abs(dx)) { mode = 'page'; this.showHint(); return; }
+        mode = 'pan'; begin();
+      }
+      e.preventDefault();
+      moved += Math.hypot(p[0] - last[0], p[1] - last[1]);
+      this.panBy(p[0] - last[0], p[1] - last[1]); last = p; sample(p); this.requestDraw();
+    }, { passive: false });
+    const end = (e) => {
+      const ts = e.touches;
+      if (mode === 'pinch' && ts.length === 1) { mode = 'pan'; last = pos(ts[0]); samples = []; sample(last); return; }   // keep moving with the finger left
+      if (ts.length) return;
+      const isTap = e.type === 'touchend' && mode !== 'page' && !pinched && moved < 8 && performance.now() - t0 < 600;
+      if (this.dragging) release();
+      if (isTap) { if (e.cancelable) e.preventDefault(); tap(start); }
+      mode = null;
+    };
+    el.addEventListener('touchend', end, { passive: false });
+    el.addEventListener('touchcancel', end);
+
+    // mouse and pen
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' || e.button !== 0) return;
+      el.setPointerCapture(e.pointerId); begin(); const p = pos(e);
+      mouse = { start: p, last: p, moved: 0 }; samples = []; sample(p);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!mouse || e.pointerType === 'touch') return;
+      const p = pos(e); mouse.moved += Math.hypot(p[0] - mouse.last[0], p[1] - mouse.last[1]);
+      this.panBy(p[0] - mouse.last[0], p[1] - mouse.last[1]); mouse.last = p; sample(p); this.requestDraw();
+    });
+    const mup = (e) => { if (!mouse || e.pointerType === 'touch') return; const m = mouse; mouse = null; release(); if (e.type === 'pointerup' && m.moved < 6) tap(m.start); };
+    el.addEventListener('pointerup', mup); el.addEventListener('pointercancel', mup);
+    el.addEventListener('wheel', (e) => {
+      if (!grab && !e.ctrlKey && !e.metaKey) return;                  // let the page scroll; a trackpad pinch arrives with ctrlKey
+      e.preventDefault(); this.stopMotion(); this.pendingFit = null;
+      const [x, y] = pos(e); this.zoomRaw(x, y, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+      this.view = this.clampTarget(this.view); this.requestDraw();
+    }, { passive: false });
+  }
+  destroy() {
+    this.ro.disconnect(); if (this.raf) cancelAnimationFrame(this.raf); this.raf = 0;
+    if (window.__maps) window.__maps = window.__maps.filter((m) => m !== this);
+  }
 }

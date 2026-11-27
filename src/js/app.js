@@ -196,7 +196,7 @@ function finderView() {
   q.addEventListener('input', filter);
   q.addEventListener('keydown', (e) => { if (e.key === 'Enter' && hit) location.hash = `site-${hit.id}`; });
   go.addEventListener('click', () => { if (hit) location.hash = `site-${hit.id}`; });
-  const map = new MapView(app.querySelector('.map'), model, { clamp: true });
+  const map = new MapView(app.querySelector('.map'), model, { controls: true });
   map.fit(model.bounds, 0);
   map.onTap = (u, v, st) => { if (st) location.hash = `site-${st.id}`; };
   cleanup.push(() => map.destroy());
@@ -271,7 +271,7 @@ function stallView(s) {
       <div class="tools3">
         <button class="btn btn-quiet" type="button" data-act="3d">${icon('cube')}<span>View in 3D</span></button>
         <button class="btn btn-quiet" type="button" data-act="locate">${icon('locate')}<span>Locate me</span></button>
-        <button class="btn btn-quiet" type="button" data-act="zoom">${icon('expand')}<span>Zoom out</span></button>
+        <button class="btn btn-quiet" type="button" data-act="zoom">${icon('expand')}<span>Whole market</span></button>
       </div>
       <p class="fine status-line" id="loc-status" role="status" hidden></p>
       <p class="fine">Your phone will ask to use the camera, motion and location. Nothing is recorded or sent anywhere.</p>
@@ -281,12 +281,12 @@ function stallView(s) {
     ${footer(visitor)}
   </main>`;
 
-  const map = new MapView(app.querySelector('.hero-map'), model, { insetBottom: 46, clamp: true });
+  const map = new MapView(app.querySelector('.hero-map'), model, { insetBottom: 46, controls: true });
   map.extra = { target: s };
   let wide = false;
   const b0 = model.bounds;
-  const frame = () => (wide ? map.centreOn(s.u, (b0.v0 + b0.v1) / 2, map.h / (b0.v1 - b0.v0)) : map.fit(neighbourhoodBounds(s, 9), 6));
-  frame();
+  const frame = (anim) => (wide ? map.centreOn(s.u, (b0.v0 + b0.v1) / 2, map.h / (b0.v1 - b0.v0), anim) : map.fit(neighbourhoodBounds(s, 9), 6, anim));
+  frame(false);
   map.onTap = (u, v, st) => { if (st && st !== s) location.hash = `site-${st.id}`; };
   cleanup.push(() => map.destroy());
 
@@ -307,7 +307,7 @@ function stallView(s) {
         : `You're about ${d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d < 9500 ? 1 : 0)} km`} away, so you're off this map. Try again when you get to ${model.market.venue}.`;
       if (first) {
         first = false; b.disabled = false; label(b, 'Hide me');
-        if (onSite) { const pad = 8; map.fit({ u0: Math.min(u, s.u) - pad, v0: Math.min(v, s.v) - pad, u1: Math.max(u, s.u) + pad, v1: Math.max(v, s.v) + pad }, 6); }
+        if (onSite) { const pad = 8; map.fit({ u0: Math.min(u, s.u) - pad, v0: Math.min(v, s.v) - pad, u1: Math.max(u, s.u) + pad, v1: Math.max(v, s.v) + pad }, 6, true); }
       }
     }, (err) => {
       locStatus.textContent = err === 'denied' ? 'Location is switched off for this page. Allow it in your browser settings, then try again.' : "Your phone can't get a GPS fix yet. Stand in the open and try again.";
@@ -340,7 +340,7 @@ function stallView(s) {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act;
     if (act === 'ar' || act === '3d') launch(s, act, b);
-    if (act === 'zoom') { wide = !wide; label(b, wide ? 'Zoom in' : 'Zoom out'); frame(); }
+    if (act === 'zoom') { wide = !wide; label(b, wide ? 'My site' : 'Whole market'); frame(true); }
     if (act === 'locate') locate(b);
     if (act === 'name') setName(app.querySelector('#nm').value);
     if (act === 'copy') copy(url, 'Link copied');
@@ -439,7 +439,7 @@ function organiserView() {
     setTimeout(() => { if (clr.isConnected) { delete clr.dataset.armed; clr.textContent = 'Forget the survey saved on this phone'; clr.classList.remove('btn-danger'); } }, 5000);
   };
 
-  const map = new MapView(app.querySelector('.map'), model);
+  const map = new MapView(app.querySelector('.map'), model, { controls: true });
   const status = app.querySelector('#sv-status'), rec = app.querySelector('#sv-rec'), list = app.querySelector('#sv-list'), out = app.querySelector('#sv-out');
   const pegs = model.site.pegs || [], done = [];
   let sel = null, gps = null, busy = false;

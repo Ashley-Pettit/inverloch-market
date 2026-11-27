@@ -218,6 +218,10 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   function pose3D(dt) {
     const o = S.orbit;
     if (o.auto && !S.calm) o.yaw += dt * 9;
+    if (!ptrs.size && (o.vy || o.vp)) {
+      o.yaw += o.vy * dt * 1000; o.pitch = clamp(o.pitch + o.vp * dt * 1000, 4, 88);
+      const k = Math.exp(-dt / 0.35); o.vy *= k; o.vp *= k; if (Math.abs(o.vy) + Math.abs(o.vp) < 0.002) o.vy = o.vp = 0;
+    }
     const yaw = (stall.bearing + 25 + o.yaw) * DEG, pitch = o.pitch * DEG;
     const c = world.tCentre;
     camera.position.set(c.x + Math.sin(yaw) * Math.cos(pitch) * o.dist, 1.2 + Math.sin(pitch) * o.dist, c.z - Math.cos(yaw) * Math.cos(pitch) * o.dist);
@@ -271,16 +275,19 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
 
   // ---------- dragging: look around (3D), line up (AR)
   const ptrs = new Map(); let axis = null, travelled = 0;
-  drag.addEventListener('pointerdown', (e) => { drag.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); axis = null; travelled = 0; S.orbit.auto = false; });
+  let lastMove = 0;
+  drag.addEventListener('pointerdown', (e) => { drag.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); axis = null; travelled = 0; S.orbit.auto = false; S.orbit.vy = S.orbit.vp = 0; lastMove = performance.now(); });
   drag.addEventListener('pointermove', (e) => {
     const prev = ptrs.get(e.pointerId); if (!prev) return;
     const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
     if (ptrs.size === 2 && S.mode === '3d') {
       const o = [...ptrs.entries()].find(([id]) => id !== e.pointerId)[1];
       const d0 = Math.hypot(prev[0] - o[0], prev[1] - o[1]), d1 = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
-      if (d0 > 0) S.orbit.dist = clamp(S.orbit.dist * d0 / d1, 5, 120);
+      if (d0 > 0) S.orbit.dist = clamp(S.orbit.dist * d0 / d1, 5, 70);
     } else if (S.mode === '3d') {
       S.orbit.yaw -= dx * 0.35; S.orbit.pitch = clamp(S.orbit.pitch + dy * 0.25, 4, 88);
+      const now = performance.now(), gap = Math.max(8, now - lastMove); lastMove = now;
+      S.orbit.vy = (-dx * 0.35) / gap; S.orbit.vp = (dy * 0.25) / gap;
     } else if (S.lining) {
       travelled += Math.abs(dx) + Math.abs(dy);
       if (!axis && travelled > 10) axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
@@ -291,9 +298,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     }
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   });
-  const lift = (e) => { ptrs.delete(e.pointerId); if (S.lining && S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true); };
+  const lift = (e) => { ptrs.delete(e.pointerId); if (performance.now() - lastMove > 70 || ptrs.size) S.orbit.vy = S.orbit.vp = 0; if (S.lining && S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true); };
   drag.addEventListener('pointerup', lift); drag.addEventListener('pointercancel', lift);
-  drag.addEventListener('wheel', (e) => { if (S.mode === '3d') { e.preventDefault(); S.orbit.auto = false; S.orbit.dist = clamp(S.orbit.dist * Math.exp(e.deltaY * 0.0012), 5, 120); } }, { passive: false });
+  drag.addEventListener('wheel', (e) => { if (S.mode === '3d') { e.preventDefault(); S.orbit.auto = false; S.orbit.dist = clamp(S.orbit.dist * Math.exp(e.deltaY * 0.0012), 5, 70); } }, { passive: false });
 
   // ---------- sheets
   function openLine() {
@@ -310,7 +317,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       <canvas class="v-spot"></canvas>
       <div class="v-row"><button class="btn btn-primary" type="button" data-s="done">Use this spot</button></div>`;
     sheet.hidden = false; sheet.classList.add('tall');
-    spotMap = new MapView(sheet.querySelector('canvas'), model, { grab: true });
+    spotMap = new MapView(sheet.querySelector('canvas'), model, { grab: true, controls: true, wrapClass: 'v-spot-wrap' });
     const [u, v] = model.fromEN(camera.position.x, -camera.position.z);
     spotMap.extra = { target: stall, user: { u, v, heading: S.heading - (model.geoCfg.bearing || 0) } };
     spotMap.fit({ u0: u - 22, v0: v - 22, u1: u + 22, v1: v + 22 });

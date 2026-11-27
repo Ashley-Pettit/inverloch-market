@@ -1,8 +1,8 @@
 import sys, json, time, subprocess, os, math
 from playwright.sync_api import sync_playwright
-OUT = "/home/claude/market/test/out"; os.makedirs(OUT, exist_ok=True)
+OUT = "/home/claude/inverloch-market/test/out"; os.makedirs(OUT, exist_ok=True)
 PORT = 8766
-D = json.load(open("/home/claude/market/dist/data/market.json")); G = D["geo"]
+D = json.load(open("/home/claude/inverloch-market/dist/data/market.json")); G = D["geo"]
 p = math.radians(G["lat"])
 mLat = 111132.92 - 559.82*math.cos(2*p) + 1.175*math.cos(4*p) - 0.0023*math.cos(6*p)
 mLon = 111412.84*math.cos(p) - 93.5*math.cos(3*p) + 0.118*math.cos(5*p)
@@ -14,7 +14,7 @@ def stand(sid, out=15.0, side=0.0):
     u = s["u"] + fx * (s["d"] / 2 + out) + rx * side; v = s["v"] + fy * (s["d"] / 2 + out) + ry * side
     brg = math.degrees(math.atan2(s["u"] - u, s["v"] - v)) % 360
     return u, v, brg
-srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--directory", "/home/claude/market/dist"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--directory", "/home/claude/inverloch-market/dist"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8); BASE = f"http://localhost:{PORT}/"; logs = []
 PROBE = """() => { const V = window.__viewer; if (!V) return null; const c = V.world.tCentre.clone(); c.y = 1.2; c.project(V.camera);
   return { pose: V.S.pose, mode: V.S.mode, heading: +V.S.heading.toFixed(1), kind: V.ori.kind, e: +V.camera.position.x.toFixed(2), n: +(-V.camera.position.z).toFixed(2),

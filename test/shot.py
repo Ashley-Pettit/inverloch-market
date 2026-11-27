@@ -1,8 +1,8 @@
 import sys, json, time, subprocess, os
 from playwright.sync_api import sync_playwright
-OUT = "/home/claude/market/test/out"; os.makedirs(OUT, exist_ok=True)
+OUT = "/home/claude/inverloch-market/test/out"; os.makedirs(OUT, exist_ok=True)
 PORT = 8765
-srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--directory", "/home/claude/market/dist"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--directory", "/home/claude/inverloch-market/dist"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8)
 BASE = f"http://localhost:{PORT}/"
 logs = []

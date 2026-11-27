@@ -58,8 +58,9 @@ export async function makeShareCard(model, stall, url) {
   const mx = M, my = 560, mw = W - 2 * M, mh = Math.round(mw * (model.bounds.v1 - model.bounds.v0) / (model.bounds.u1 - model.bounds.u0));
   const mc = document.createElement('canvas'); mc.width = mw; mc.height = mh;
   drawPlan(mc.getContext('2d'), model, fitView(model.bounds, mw, mh), { photo, target: stall, labels: false, landmarks: false });
-  g.save(); g.beginPath(); g.roundRect(mx, my, mw, mh, 18); g.clip(); g.drawImage(mc, mx, my); g.restore();
-  g.lineWidth = 6; g.strokeStyle = '#fff'; g.beginPath(); g.roundRect(mx, my, mw, mh, 18); g.stroke();
+  const box = () => { g.beginPath(); if (g.roundRect) g.roundRect(mx, my, mw, mh, 18); else g.rect(mx, my, mw, mh); };
+  g.save(); box(); g.clip(); g.drawImage(mc, mx, my); g.restore();
+  g.lineWidth = 6; g.strokeStyle = '#fff'; box(); g.stroke();
   // pointer to the site on the map
   const v = fitView(model.bounds, mw, mh), px = mx + v.ox + stall.u * v.s, py = my + v.oy - stall.v * v.s;
   g.beginPath(); g.arc(px, py, 34, 0, 7); g.lineWidth = 8; g.strokeStyle = C.marker; g.stroke();

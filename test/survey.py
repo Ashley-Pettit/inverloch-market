@@ -1,13 +1,13 @@
 import sys, json, time, subprocess, os, math
 from playwright.sync_api import sync_playwright
-OUT = "/home/claude/market/test/out"; PORT = 8768
-D = json.load(open("/home/claude/market/dist/data/market.json")); G = D["geo"]
+OUT = "/home/claude/inverloch-market/test/out"; PORT = 8768
+D = json.load(open("/home/claude/inverloch-market/dist/data/market.json")); G = D["geo"]
 p = math.radians(G["lat"]); mLat = 111132.92 - 559.82*math.cos(2*p) + 1.175*math.cos(4*p); mLon = 111412.84*math.cos(p) - 93.5*math.cos(3*p)
 s = next(x for x in D["stalls"] if x["id"] == "31"); f = math.radians(s["face"])
 u, v = s["u"] + math.sin(f) * 9, s["v"] + math.cos(f) * 9
 lat, lon = G["lat"] + (v - G["anchorV"]) / mLat, G["lon"] + (u - G["anchorU"]) / mLon
 brg = math.degrees(math.atan2(s["u"] - u, s["v"] - v)) % 360
-srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--directory", "/home/claude/market/dist"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+srv = subprocess.Popen([sys.executable, "-m", "http.server", str(PORT), "--directory", "/home/claude/inverloch-market/dist"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 time.sleep(0.8); BASE = f"http://localhost:{PORT}/"; logs = []
 try:
     with sync_playwright() as pw:

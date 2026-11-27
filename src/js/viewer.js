@@ -114,7 +114,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     }
     const motion = await p.motion;
     setTimeout(() => {                                    // only complain if the phone really is sending nothing
-      if (S.closed || S.mode !== 'ar' || ori.kind) return;
+      if (S.closed || S.mode !== 'ar') return;
+      if (ori.kind === 'rel') { say("This phone isn't giving a compass direction. Use <b>Line it up</b> to swing the stalls into place.", 12000); return; }
+      if (ori.kind) return;
       say(motion === 'denied' ? 'Motion access is off, so drag the picture to look around. Reload the page and allow motion to fix that.'
         : 'No motion sensor found, so drag the picture to look around.', 12000);
     }, 2500);

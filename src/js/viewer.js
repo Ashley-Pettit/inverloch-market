@@ -1,0 +1,343 @@
+// Full-screen viewer: camera AR (virtual stalls over the live camera) and a
+// drag-around 3D view of the same scene.
+import { THREE, createWorld } from './world.js';
+import { DEG, norm180, norm360, clamp, stallTitle, esc } from './model.js';
+import { MapView, loadPhoto } from './plan.js';
+import { Orientation, GpsTrack, grabPermissions, store } from './sensors.js';
+
+const EYE = 1.55;
+const fmtDist = (d) => (d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d < 9500 ? 1 : 0)} km`);
+
+export function openViewer(model, stall, mode, perms, hooks = {}) {
+  const el = document.createElement('div');
+  el.className = 'viewer';
+  el.innerHTML = `
+    <video class="v-cam" playsinline muted autoplay></video>
+    <canvas class="v-gl"></canvas>
+    <div class="v-drag"></div>
+    <div class="v-top">
+      <button class="v-btn v-close" type="button">Close</button>
+      <div class="v-title"><span class="v-bay">${esc(stall.id)}</span><span class="v-name">${esc(stallTitle(stall))}</span></div>
+      <div class="v-gps" hidden></div>
+    </div>
+    <div class="v-guide" hidden>
+      <div class="v-arrow"><svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true"><path d="M24 4 40 42 24 33 8 42Z" fill="#ffd21f" stroke="#10201a" stroke-width="3" stroke-linejoin="round"/></svg></div>
+      <div class="v-read"><div class="v-dist"></div><div class="v-hint"></div></div>
+    </div>
+    <div class="v-note" hidden></div>
+    <button class="v-mini" type="button" aria-label="Open the map to fix my spot" hidden><canvas></canvas></button>
+    <div class="v-bar">
+      <button class="v-btn" type="button" data-act="line">Line it up</button>
+      <button class="v-btn" type="button" data-act="spot">Fix my spot</button>
+      <button class="v-btn" type="button" data-act="mode"></button>
+    </div>
+    <div class="v-sheet" hidden></div>`;
+  document.body.appendChild(el);
+  document.documentElement.classList.add('viewer-open');
+  const $ = (s) => el.querySelector(s);
+  const video = $('.v-cam'), canvas = $('.v-gl'), drag = $('.v-drag'), sheet = $('.v-sheet');
+  const guide = $('.v-guide'), note = $('.v-note'), gpsChip = $('.v-gps'), mini = $('.v-mini');
+
+  const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setClearColor(0x000000, 0);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 700);
+  camera.position.set(0, EYE, 0);
+
+  const ori = new Orientation();
+  const gps = new GpsTrack(model.geo);
+  const decl = model.geoCfg.declination || 0;
+  const calKey = `cal:${model.market.id}`;
+  const S = {
+    mode: null, pose: 'wait', t0: performance.now(), heading: 0, raw: 0, yawFix: null, practiceRot: 0, practice: null,
+    cal: { trim: 0, off: [0, 0] }, placed: false, look: { yaw: 0, pitch: -8 }, orbit: { yaw: 0, pitch: 28, dist: 16, auto: true },
+    lining: false, stream: null, camFov: (store.get('camFov') || 64), base: null, closed: false,
+  };
+  let world = null, miniMap = null, spotMap = null, wake = null, noteTimer = 0;
+  const want = new THREE.Vector3(), qDev = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), Yax = new THREE.Vector3(0, 1, 0);
+  const zee = new THREE.Vector3(0, 0, 1), eul = new THREE.Euler(), q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+  const fwd = new THREE.Vector3(), up = new THREE.Vector3();
+  const tEN = model.toEN(stall.u, stall.v);
+
+  function say(html, ms = 9000) {
+    note.innerHTML = html; note.hidden = false;
+    clearTimeout(noteTimer); if (ms) noteTimer = setTimeout(() => { note.hidden = true; }, ms);
+  }
+  function headingOf(qt) {
+    fwd.set(0, 0, -1).applyQuaternion(qt); up.set(0, 1, 0).applyQuaternion(qt);
+    const x = fwd.x + up.x, z = fwd.z + up.z;
+    return Math.hypot(x, z) < 0.3 ? null : norm360(Math.atan2(x, -z) / DEG);
+  }
+  function resize() {
+    const W = el.clientWidth, H = el.clientHeight;
+    if (!W || !H) return;
+    renderer.setSize(W, H, false); camera.aspect = W / H;
+    let vf = W < H ? 62 : 46;
+    if (S.mode === 'ar' && video.videoWidth) {
+      const vw = video.videoWidth, vh = video.videoHeight;
+      const f = (Math.max(vw, vh) / 2) / Math.tan((S.camFov * DEG) / 2);   // focal length in video pixels
+      vf = (2 * Math.atan(H / 2 / (f * Math.max(W / vw, H / vh)))) / DEG;  // the video is shown "cover" style
+    }
+    camera.fov = vf; camera.updateProjectionMatrix();
+  }
+  const hfov = () => 2 * Math.atan(Math.tan((camera.fov * DEG) / 2) * camera.aspect) / DEG;
+
+  // ---------- mode switching
+  function setMode(m) {
+    S.mode = m; el.dataset.mode = m;
+    if (world) world.dispose();
+    world = createWorld(model, stall, m);
+    if (m === '3d') loadPhoto(model).then((p) => { if (p && world && world.scene.userData.paintGround) world.scene.userData.paintGround(p); });
+    $('[data-act="mode"]').textContent = m === 'ar' ? '3D view' : 'Camera view';
+    $('[data-act="line"]').hidden = $('[data-act="spot"]').hidden = m !== 'ar';
+    guide.hidden = m !== 'ar'; mini.hidden = m !== 'ar' || S.pose === 'wait'; gpsChip.hidden = m !== 'ar';
+    sheet.hidden = true; S.lining = false; el.classList.remove('lining');
+    resize();
+  }
+
+  async function startAR(p) {
+    setMode('ar');
+    ori.start();
+    gps.start(() => { if (S.practice && !S.practice.g0) S.practice.g0 = [gps.est.e, gps.est.n]; }, () => {});
+    try {
+      const stream = await p.camera;
+      if (S.closed) { stream.getTracks().forEach((t) => t.stop()); return; }
+      S.stream = stream; video.srcObject = stream;
+      video.addEventListener('loadedmetadata', resize, { once: true });
+      await video.play().catch(() => {});
+      resize();
+    } catch (e) {
+      stopSensors();
+      setMode('3d');
+      say("Couldn't open the camera, so this is the 3D view. Allow the camera for this page, or open the link in Safari or Chrome.", 12000);
+      return;
+    }
+    const motion = await p.motion;
+    setTimeout(() => {                                    // only complain if the phone really is sending nothing
+      if (S.closed || S.mode !== 'ar' || ori.kind) return;
+      say(motion === 'denied' ? 'Motion access is off, so drag the picture to look around. Reload the page and allow motion to fix that.'
+        : 'No motion sensor found, so drag the picture to look around.', 12000);
+    }, 2500);
+    try { wake = await navigator.wakeLock.request('screen'); } catch (e) { /* not supported */ }
+    const saved = store.get(calKey, true);
+    if (saved && Date.now() - saved.t < 45 * 60000) { S.cal = { trim: saved.trim, off: saved.off }; S.calLoaded = true; }
+  }
+  function stopSensors() {
+    ori.stop(); gps.stop();
+    if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
+    S.stream = null; video.srcObject = null;
+    if (wake) { wake.release().catch(() => {}); wake = null; }
+  }
+
+  // ---------- where am I: real GPS at the market, or practice mode anywhere else
+  function decide() {
+    if (S.pose !== 'wait') return;
+    if (gps.est) {
+      const d = Math.hypot(gps.est.e - model.centreEN[0], gps.est.n - model.centreEN[1]);
+      if (d <= (model.geoCfg.radius || 300)) {
+        if (S.asked) closeSheet();                          // a late fix arrived while the practice prompt was up
+        S.pose = 'real'; S.placed = false; mini.hidden = false;
+        if (!model.surveyed && !S.calLoaded) say('This site map has not been checked on the ground yet, so stalls can show a few metres out. Use <b>Fix my spot</b>, then <b>Line it up</b>.', 14000);
+      } else if (S.asked !== 'far') { S.asked = 'far'; askPractice(`You're about ${fmtDist(d)} from ${esc(model.market.venue)}.`); }
+    } else if (!S.asked && (gps.error || performance.now() - S.t0 > 10000)) {
+      S.asked = 'nofix';
+      askPractice(gps.error === 'denied' ? 'Location is switched off for this page.' : "Your phone hasn't found a GPS fix yet.");
+    }
+  }
+  function askPractice(why) {
+    sheet.innerHTML = `<h2>Try practice mode</h2>
+      <p>${why} Practice mode drops the market around you, with site ${esc(stall.id)} about 15 metres ahead, so you can try it out anywhere.</p>
+      <div class="v-row"><button class="btn btn-primary" type="button" data-s="practice">Start practice mode</button>
+      <button class="btn" type="button" data-s="3d">Show the 3D view</button></div>`;
+    sheet.hidden = false;
+    sheet.querySelector('[data-s="practice"]').onclick = () => { sheet.hidden = true; startPractice(); };
+    sheet.querySelector('[data-s="3d"]').onclick = () => { stopSensors(); setMode('3d'); };
+  }
+  function startPractice() {
+    const u = stall.front[0] + stall.f[0] * 13 + stall.r[0] * 2.5, v = stall.front[1] + stall.f[1] * 13 + stall.r[1] * 2.5;
+    const p0 = model.toEN(u, v);
+    const brg = norm360(Math.atan2(tEN[0] - p0[0], tEN[1] - p0[1]) / DEG);
+    S.cal = { trim: 0, off: [0, 0] }; S.calLoaded = false;
+    S.practiceRot = norm180(brg - S.raw);
+    S.practice = { p0, g0: gps.est ? [gps.est.e, gps.est.n] : null };
+    S.pose = 'practice'; S.placed = false; mini.hidden = false;
+    say('Practice mode. The stalls here are a rehearsal, not your real site.', 7000);
+  }
+
+  // ---------- camera pose
+  function poseAR(dt) {
+    if (ori.kind) {
+      const o = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * DEG;
+      eul.set(ori.beta * DEG, ori.alpha * DEG, -ori.gamma * DEG, 'YXZ');
+      qDev.setFromEuler(eul).multiply(q1).multiply(q0.setFromAxisAngle(zee, -o));
+      if (ori.kind === 'ios' && ori.compass != null) {
+        const h = headingOf(qDev);
+        if (h != null && !(ori.compassAcc < 0)) {
+          const d = norm180(ori.compass - h);
+          S.yawFix = S.yawFix == null ? d : S.yawFix + norm180(d - S.yawFix) * (1 - Math.exp(-dt / 0.7));
+        }
+      } else if (S.yawFix == null) S.yawFix = 0;
+      const north = (S.yawFix || 0) + (ori.kind === 'rel' ? 0 : decl);       // phone compasses read magnetic north
+      qYaw.setFromAxisAngle(Yax, -north * DEG);
+      const h0 = headingOf(qYaw.clone().multiply(qDev)); if (h0 != null) S.raw = h0;
+      qYaw.setFromAxisAngle(Yax, -(north + S.cal.trim + S.practiceRot) * DEG);
+      camera.quaternion.copy(qYaw).multiply(qDev);
+    } else {                                                                 // no motion sensor: drag to look
+      S.raw = norm360(S.look.yaw);
+      eul.set(S.look.pitch * DEG, -(S.look.yaw + S.cal.trim + S.practiceRot) * DEG, 0, 'YXZ');
+      camera.quaternion.setFromEuler(eul);
+    }
+    const h = headingOf(camera.quaternion); if (h != null) S.heading = h;
+
+    let base = null;
+    if (S.pose === 'real' && gps.est) base = [gps.est.e, gps.est.n];
+    else if (S.pose === 'practice') {
+      base = [...S.practice.p0];
+      if (gps.est && S.practice.g0) {
+        const de = gps.est.e - S.practice.g0[0], dn = gps.est.n - S.practice.g0[1], r = S.practiceRot * DEG, c = Math.cos(r), s = Math.sin(r);
+        base[0] += de * c + dn * s; base[1] += -de * s + dn * c;
+      }
+    }
+    S.base = base;
+    if (base) {
+      want.set(base[0] + S.cal.off[0], EYE, -(base[1] + S.cal.off[1]));
+      if (!S.placed) { camera.position.copy(want); S.placed = true; } else camera.position.lerp(want, 1 - Math.exp(-dt / 0.4));
+    }
+  }
+  function pose3D(dt) {
+    const o = S.orbit;
+    if (o.auto) o.yaw += dt * 9;
+    const yaw = (stall.bearing + 25 + o.yaw) * DEG, pitch = o.pitch * DEG;
+    const c = world.tCentre;
+    camera.position.set(c.x + Math.sin(yaw) * Math.cos(pitch) * o.dist, 1.2 + Math.sin(pitch) * o.dist, c.z - Math.cos(yaw) * Math.cos(pitch) * o.dist);
+    camera.lookAt(c.x, 1.3, c.z);
+  }
+
+  // ---------- heads-up display
+  let hudT = 0, miniT = 0;
+  function hud(now) {
+    if (now - hudT < 120) return; hudT = now;
+    if (S.mode !== 'ar') return;
+    if (S.pose === 'wait') {
+      guide.classList.add('waiting'); $('.v-dist').textContent = 'Finding you'; $('.v-hint').textContent = 'Stand in the open for a moment.';
+      gpsChip.textContent = 'GPS…'; gpsChip.dataset.q = 'ok'; return;
+    }
+    guide.classList.remove('waiting');
+    const pe = camera.position.x, pn = -camera.position.z;
+    const dist = Math.hypot(tEN[0] - pe, tEN[1] - pn);
+    const rel = norm180(Math.atan2(tEN[0] - pe, tEN[1] - pn) / DEG - S.heading);
+    $('.v-arrow').style.transform = `rotate(${rel.toFixed(0)}deg)`;
+    $('.v-dist').textContent = fmtDist(dist);
+    const here = dist < Math.max(4, stall.w * 0.8);
+    $('.v-hint').textContent = here ? "You're here. Match the gold outline to the painted line."
+      : Math.abs(rel) <= 25 ? 'Straight ahead' : Math.abs(rel) > 140 ? 'Behind you' : rel > 0 ? 'On your right' : 'On your left';
+    guide.classList.toggle('here', here);
+    if (S.pose === 'practice') { gpsChip.textContent = 'Practice'; gpsChip.dataset.q = 'ok'; }
+    else if (gps.raw) { const a = gps.raw.acc; gpsChip.textContent = `GPS ±${Math.round(a)} m`; gpsChip.dataset.q = a <= 6 ? 'good' : a <= 12 ? 'ok' : 'poor'; }
+    if (now - miniT > 260 && !mini.hidden) {
+      miniT = now;
+      if (!miniMap) miniMap = new MapView(mini.querySelector('canvas'), model, { locked: true });
+      const [u, v] = model.fromEN(pe, pn);
+      miniMap.extra = { target: stall, labels: false, landmarks: false, user: { u, v, heading: S.heading - (model.geoCfg.bearing || 0) } };
+      miniMap.centreOn(u, v, 3.4);
+    }
+  }
+
+  // ---------- render loop
+  let last = performance.now(), raf = 0;
+  function frame(now) {
+    if (S.closed) return;
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min((now - last) / 1000, 0.1); last = now;
+    if (S.mode === 'ar') { decide(); poseAR(dt); } else pose3D(dt);
+    world.update(now / 1000, camera);
+    if (S.mode === 'ar' && S.pose === 'wait') renderer.clear(); else renderer.render(world.scene, camera);
+    hud(now);
+  }
+
+  // ---------- dragging: look around (3D), line up (AR)
+  const ptrs = new Map(); let axis = null, travelled = 0;
+  drag.addEventListener('pointerdown', (e) => { drag.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); axis = null; travelled = 0; S.orbit.auto = false; });
+  drag.addEventListener('pointermove', (e) => {
+    const prev = ptrs.get(e.pointerId); if (!prev) return;
+    const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
+    if (ptrs.size === 2 && S.mode === '3d') {
+      const o = [...ptrs.entries()].find(([id]) => id !== e.pointerId)[1];
+      const d0 = Math.hypot(prev[0] - o[0], prev[1] - o[1]), d1 = Math.hypot(e.clientX - o[0], e.clientY - o[1]);
+      if (d0 > 0) S.orbit.dist = clamp(S.orbit.dist * d0 / d1, 5, 120);
+    } else if (S.mode === '3d') {
+      S.orbit.yaw -= dx * 0.35; S.orbit.pitch = clamp(S.orbit.pitch + dy * 0.25, 4, 88);
+    } else if (S.lining) {
+      travelled += Math.abs(dx) + Math.abs(dy);
+      if (!axis && travelled > 10) axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+      if (axis === 'x') S.cal.trim -= dx * hfov() / el.clientWidth;
+      if (axis === 'y') { const h = S.heading * DEG; S.cal.off[0] += Math.sin(h) * dy * 0.03; S.cal.off[1] += Math.cos(h) * dy * 0.03; }
+    } else if (!ori.kind) {
+      S.look.yaw -= dx * hfov() / el.clientWidth; S.look.pitch = clamp(S.look.pitch + dy * 0.12, -80, 80);
+    }
+    ptrs.set(e.pointerId, [e.clientX, e.clientY]);
+  });
+  const lift = (e) => { ptrs.delete(e.pointerId); if (S.lining && S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true); };
+  drag.addEventListener('pointerup', lift); drag.addEventListener('pointercancel', lift);
+  drag.addEventListener('wheel', (e) => { if (S.mode === '3d') { e.preventDefault(); S.orbit.auto = false; S.orbit.dist = clamp(S.orbit.dist * Math.exp(e.deltaY * 0.0012), 5, 120); } }, { passive: false });
+
+  // ---------- sheets
+  function openLine() {
+    S.lining = true; el.classList.add('lining');
+    sheet.innerHTML = `<h2>Line it up</h2>
+      <p>Drag sideways to swing the stalls. Drag up or down to slide them away or closer. Stop when the lines sit on the painted lines.</p>
+      <div class="v-row"><button class="btn" type="button" data-s="reset">Start over</button><button class="btn btn-primary" type="button" data-s="done">Looks right</button></div>`;
+    sheet.hidden = false; sheet.classList.add('low');
+    sheet.querySelector('[data-s="reset"]').onclick = () => { S.cal = { trim: 0, off: [0, 0] }; S.placed = false; store.del(calKey, true); };
+    sheet.querySelector('[data-s="done"]').onclick = closeSheet;
+  }
+  function openSpot() {
+    sheet.innerHTML = `<h2>Fix my spot</h2><p>Tap the map where you're standing right now. A line end or a path corner works best.</p>
+      <canvas class="v-spot"></canvas>
+      <div class="v-row"><button class="btn btn-primary" type="button" data-s="done">Done</button></div>`;
+    sheet.hidden = false; sheet.classList.add('tall');
+    spotMap = new MapView(sheet.querySelector('canvas'), model, {});
+    const [u, v] = model.fromEN(camera.position.x, -camera.position.z);
+    spotMap.extra = { target: stall, user: { u, v, heading: S.heading - (model.geoCfg.bearing || 0) } };
+    spotMap.fit({ u0: u - 22, v0: v - 22, u1: u + 22, v1: v + 22 });
+    spotMap.onTap = (tu, tv) => {
+      if (!S.base) return;
+      const [e, n] = model.toEN(tu, tv);
+      S.cal.off = [e - S.base[0], n - S.base[1]]; S.placed = false;
+      if (S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true);
+      spotMap.set({ user: { u: tu, v: tv, heading: S.heading - (model.geoCfg.bearing || 0) } });
+    };
+    sheet.querySelector('[data-s="done"]').onclick = closeSheet;
+  }
+  function closeSheet() {
+    sheet.hidden = true; sheet.className = 'v-sheet'; S.lining = false; el.classList.remove('lining');
+    if (spotMap) { spotMap.destroy(); spotMap = null; }
+  }
+
+  el.querySelector('.v-bar').addEventListener('click', (e) => {
+    const act = e.target.closest('[data-act]'); if (!act) return;
+    if (act.dataset.act === 'line') openLine();
+    if (act.dataset.act === 'spot') openSpot();
+    if (act.dataset.act === 'mode') {
+      if (S.mode === 'ar') { stopSensors(); closeSheet(); setMode('3d'); }
+      else { closeSheet(); S.pose = 'wait'; S.asked = null; S.t0 = performance.now(); S.yawFix = null; S.practiceRot = 0; S.practice = null; startAR(grabPermissions()); }
+    }
+  });
+  mini.addEventListener('click', openSpot);
+  function close() {
+    if (S.closed) return; S.closed = true;
+    cancelAnimationFrame(raf); stopSensors(); window.removeEventListener('resize', resize);
+    if (miniMap) miniMap.destroy(); if (spotMap) spotMap.destroy();
+    if (world) world.dispose(); renderer.dispose();
+    el.remove(); document.documentElement.classList.remove('viewer-open');
+    delete window.__viewer;
+    hooks.onClose && hooks.onClose();
+  }
+  $('.v-close').addEventListener('click', close);
+  window.addEventListener('resize', resize);
+
+  if (mode === 'ar') startAR(perms || grabPermissions()); else setMode('3d');
+  raf = requestAnimationFrame(frame);
+  window.__viewer = { S, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
+  return { close };
+}

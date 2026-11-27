@@ -1,0 +1,7 @@
+node_modules/
+dist/
+preview/
+_site/
+test/out/
+ref/out/
+__pycache__/

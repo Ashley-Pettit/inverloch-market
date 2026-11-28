@@ -79,10 +79,10 @@ def clean_map(img):
 PW = 2560; small = clean_map(im.resize((PW, round(H * PW / W)), Image.LANCZOS))
 small.save(f"{ROOT}/src/img/sitemap.jpg", quality=84, optimize=True, progressive=True)
 old = json.load(open(f"{ROOT}/src/data/market.json"))
-# Where the map sits on the ground: found by lining the site map up against satellite imagery
-# (toilet block, Sound Shell, shelter and paths all matched). lat/lon are for map pixel (600K, 200K).
+# Where the map sits on the ground: Ash's on-site GPS survey, 28 Nov 2026 (the satellite match it
+# replaced was -38.6352567, 145.7301349, bearing 344.0). lat/lon are for map pixel (600K, 200K).
 geo = old["geo"]; geo.update(anchorU=round(600 * K * MPP, 2), anchorV=round((H - 200 * K) * MPP, 2),
-                              lat=-38.6352567, lon=145.7301349, bearing=344.0, surveyed=False)
+                              lat=-38.635248, lon=145.7301205, bearing=344.6, surveyed=True)
 data = {"schema": 1, "market": old["market"], "geo": geo,   # market details (dates, contact, venue) are kept from the existing file
         "site": {"bounds": [0, 0, round(W * MPP, 2), round(H * MPP, 2)], "photo": {"src": "img/sitemap.jpg", "w": small.width, "h": small.height},
                  "landmarks": [{"id": "shell", "label": "Sound Shell", "u": round(shell[0], 2), "v": round(shell[1], 2)}], "pegs": pegs},

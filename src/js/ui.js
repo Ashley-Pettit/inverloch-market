@@ -32,8 +32,14 @@ export const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><r
 const ua = navigator.userAgent;
 const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const isAndroid = /Android/.test(ua);
-const device = isIOS ? { os: 'ios', browser: /CriOS/.test(ua) ? 'Chrome' : /FxiOS/.test(ua) ? 'Firefox' : /EdgiOS/.test(ua) ? 'Edge' : 'Safari' }
+export const device = isIOS ? { os: 'ios', browser: /CriOS/.test(ua) ? 'Chrome' : /FxiOS/.test(ua) ? 'Firefox' : /EdgiOS/.test(ua) ? 'Edge' : 'Safari' }
   : isAndroid ? { os: 'android', browser: /SamsungBrowser/.test(ua) ? 'Samsung' : 'Chrome' } : { os: 'desktop', browser: '' };
+// Where to switch location on for this browser, in plain words.
+export function locationHelp() {
+  if (device.os === 'ios') return `In iPhone Settings, go to Privacy & Security, Location Services, ${device.browser === 'Safari' ? 'Safari Websites' : device.browser}. Choose While Using the App and turn on Precise Location.`;
+  if (device.os === 'android') return `In your phone's Settings, turn Location on, and allow location for ${device.browser === 'Samsung' ? 'Samsung Internet' : 'Chrome'}.`;
+  return 'Allow location for this page in your browser.';
+}
 export const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
 const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 let installEvt = null;

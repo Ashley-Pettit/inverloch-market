@@ -4,6 +4,7 @@ import { THREE, createWorld } from './world.js';
 import { DEG, norm180, norm360, clamp, stallTitle, esc } from './model.js';
 import { MapView, loadPhoto } from './plan.js';
 import { Orientation, GpsTrack, grabPermissions, store } from './sensors.js';
+import { locationHelp } from './ui.js';
 
 const EYE = 1.55;
 const fmtDist = (d) => (d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d < 9500 ? 1 : 0)} km`);
@@ -99,7 +100,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   async function startAR(p) {
     setMode('ar');
     ori.start();
-    gps.start(() => { if (S.practice && !S.practice.g0) S.practice.g0 = [gps.est.e, gps.est.n]; }, () => {});
     try {
       const stream = await p.camera;
       if (S.closed) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -107,6 +107,8 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       video.addEventListener('loadedmetadata', resize, { once: true });
       await video.play().catch(() => {});
       resize();
+      // ask for location only after the camera prompt is answered: two prompts at once can lose one on iPhones
+      S.t0 = performance.now(); gps.start(null, () => {});
     } catch (e) {
       stopSensors();
       setMode('3d');
@@ -132,21 +134,44 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (wake) { wake.release().catch(() => {}); wake = null; }
   }
 
-  // ---------- where am I: real GPS at the market, or practice mode anywhere else
+  // ---------- where am I: real GPS at the market, placed by hand, or practice mode anywhere else
+  const RADIUS = model.geoCfg.radius || 400;
+  function goReal() {
+    if (S.asked) closeSheet();
+    S.pose = 'real'; S.placed = false; mini.hidden = false;
+    if (!store.get('arTips')) coach();
+    else if (!S.calLoaded) say('Stalls sitting off the painted lines? Use <b>Fix my spot</b>, then <b>Line it up</b>.', 9000);
+  }
   function decide() {
-    if (S.pose !== 'wait') return;
+    if (S.pose !== 'wait' && S.pose !== 'manual') return;
     if (gps.est) {
-      const d = Math.hypot(gps.est.e - model.centreEN[0], gps.est.n - model.centreEN[1]);
-      if (d <= (model.geoCfg.radius || 300)) {
-        if (S.asked) closeSheet();                          // a late fix arrived while the practice prompt was up
-        S.pose = 'real'; S.placed = false; mini.hidden = false;
-        if (!store.get('arTips')) coach();
-        else if (!S.calLoaded) say('Stalls sitting off the painted lines? Use <b>Fix my spot</b>, then <b>Line it up</b>.', 9000);
-      } else if (S.asked !== 'far') { S.asked = 'far'; askPractice(`You're about ${fmtDist(d)} from ${esc(model.market.venue)}.`); }
-    } else if (!S.asked && (gps.error || performance.now() - S.t0 > 10000)) {
-      S.asked = 'nofix';
-      askPractice(gps.error === 'denied' ? 'Location is switched off for this page.' : "Your phone hasn't found a GPS fix yet.");
+      const a = gps.acc, d = Math.hypot(gps.est.e - model.centreEN[0], gps.est.n - model.centreEN[1]);
+      if (S.pose === 'manual') {                                     // placed by hand: hand over to GPS once it's good
+        if (a <= 20 && d <= RADIUS) { S.pose = 'real'; S.placed = false; S.cal.off = [0, 0]; say('GPS found. The stalls now follow you as you walk.', 6000); }
+        return;
+      }
+      if (d - a > RADIUS) { if (S.asked !== 'far') { S.asked = 'far'; askPractice(`You're about ${fmtDist(d)} from ${esc(model.market.venue)}.`); } return; }
+      if (d <= RADIUS && a <= 50) { goReal(); return; }
     }
+    if (S.pose === 'manual' || S.asked) return;
+    if (gps.error === 'denied' || performance.now() - S.t0 > 12000) { S.asked = 'nofix'; askHelp(); }
+  }
+  function askHelp() {
+    const denied = gps.error === 'denied';
+    sheet.innerHTML = `<h2>${denied ? 'Location is off' : 'Still finding you'}</h2>
+      <p>${denied ? 'Location is switched off for this page.' : `Your phone hasn't found a good GPS fix yet${gps.raw ? `. So far it's only accurate to about ${fmtDist(gps.raw.acc)}` : ''}.`}</p>
+      <ul class="v-help">${denied ? '' : '<li>Step out from under trees and roofs, and hold the phone still for a moment.</li>'}<li>${esc(locationHelp())}</li></ul>
+      <div class="v-row"><button class="btn btn-primary" type="button" data-s="manual">Tap where I am</button>
+      <button class="btn" type="button" data-s="wait">${denied ? 'Try again' : 'Keep waiting'}</button></div>
+      <div class="v-row"><button class="btn btn-quiet" type="button" data-s="practice">Practice mode</button><button class="btn btn-quiet" type="button" data-s="3d">3D view</button></div>`;
+    sheet.hidden = false;
+    sheet.querySelector('[data-s="manual"]').onclick = () => { closeSheet(); openSpot(); };
+    sheet.querySelector('[data-s="wait"]').onclick = () => {
+      closeSheet(); S.asked = null; S.t0 = performance.now() + 8000;
+      if (denied) { gps.stop(); gps.error = null; gps.start(null, () => {}); }
+    };
+    sheet.querySelector('[data-s="practice"]').onclick = () => { closeSheet(); startPractice(); };
+    sheet.querySelector('[data-s="3d"]').onclick = () => { stopSensors(); setMode('3d'); };
   }
   function askPractice(why) {
     sheet.innerHTML = `<h2>Try practice mode</h2>
@@ -206,9 +231,8 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
 
     let base = null;
     if (S.pose === 'real' && gps.est) base = [gps.est.e, gps.est.n];
-    else if (S.pose === 'practice') {
-      base = [...S.practice.p0];
-    }
+    else if (S.pose === 'practice') base = [...S.practice.p0];
+    else if (S.pose === 'manual') base = [...S.manual];
     S.base = base;
     if (base) {
       want.set(base[0] + S.cal.off[0], EYE, -(base[1] + S.cal.off[1]));
@@ -234,8 +258,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (now - hudT < 120) return; hudT = now;
     if (S.mode !== 'ar') return;
     if (S.pose === 'wait') {
-      guide.classList.add('waiting'); $('.v-dist').textContent = 'Finding you'; $('.v-hint').textContent = 'Stand in the open for a moment.';
-      gpsChip.textContent = 'GPS…'; gpsChip.dataset.q = 'ok'; return;
+      guide.classList.add('waiting'); $('.v-dist').textContent = 'Finding you';
+      $('.v-hint').textContent = gps.raw ? `GPS is within about ${fmtDist(gps.raw.acc)} so far. Stand in the open.` : 'Stand in the open for a moment.';
+      gpsChip.textContent = gps.raw ? `GPS ±${fmtDist(gps.raw.acc)}` : 'GPS…'; gpsChip.dataset.q = gps.raw ? 'poor' : 'ok'; return;
     }
     guide.classList.remove('waiting');
     const pe = camera.position.x, pn = -camera.position.z;
@@ -251,6 +276,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       : Math.abs(rel) <= 25 ? 'Straight ahead' : Math.abs(rel) > 140 ? 'Behind you' : rel > 0 ? 'On your right' : 'On your left';
     guide.classList.toggle('here', here);
     if (S.pose === 'practice') { gpsChip.textContent = 'Practice'; gpsChip.dataset.q = 'ok'; }
+    else if (S.pose === 'manual') { gpsChip.textContent = 'Set by hand'; gpsChip.dataset.q = 'ok'; }
     else if (gps.raw) { const a = gps.raw.acc; gpsChip.textContent = `GPS ±${Math.round(a)} m`; gpsChip.dataset.q = a <= 6 ? 'good' : a <= 12 ? 'ok' : 'poor'; }
     if (now - miniT > 260 && !mini.hidden) {
       miniT = now;
@@ -313,22 +339,30 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     sheet.querySelector('[data-s="done"]').onclick = closeSheet;
   }
   function openSpot() {
-    sheet.innerHTML = `<h2>Fix my spot</h2><p>Tap the map where you're standing right now. A line end or a path corner works best.</p>
+    const byHand = S.pose === 'wait' || S.pose === 'manual';
+    sheet.innerHTML = `<h2>${byHand ? 'Where are you?' : 'Fix my spot'}</h2><p>${byHand
+      ? 'Tap where you\'re standing. The stalls show from there. Walking won\'t move you until GPS comes back.'
+      : 'Tap the map where you\'re standing right now. A line end or a path corner works best.'}</p>
       <canvas class="v-spot"></canvas>
       <div class="v-row"><button class="btn btn-primary" type="button" data-s="done">Use this spot</button></div>`;
     sheet.hidden = false; sheet.classList.add('tall');
     spotMap = new MapView(sheet.querySelector('canvas'), model, { grab: true, controls: true, wrapClass: 'v-spot-wrap' });
-    const [u, v] = model.fromEN(camera.position.x, -camera.position.z);
-    spotMap.extra = { target: stall, user: { u, v, heading: S.heading - (model.geoCfg.bearing || 0) } };
+    const [u, v] = byHand && !S.manual ? [stall.front[0] + stall.f[0] * 10, stall.front[1] + stall.f[1] * 10] : model.fromEN(camera.position.x, -camera.position.z);
+    spotMap.extra = { target: stall, user: byHand && !S.manual ? null : { u, v, heading: S.heading - (model.geoCfg.bearing || 0) } };
     spotMap.fit({ u0: u - 22, v0: v - 22, u1: u + 22, v1: v + 22 });
+    const done = sheet.querySelector('[data-s="done"]');
+    if (byHand && !S.manual) done.disabled = true;
     spotMap.onTap = (tu, tv) => {
-      if (!S.base) return;
       const [e, n] = model.toEN(tu, tv);
-      S.cal.off = [e - S.base[0], n - S.base[1]]; S.placed = false;
-      if (S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true);
+      if (S.pose === 'wait' || S.pose === 'manual') {
+        S.manual = [e, n]; S.cal.off = [0, 0]; S.pose = 'manual'; S.placed = false; mini.hidden = false; done.disabled = false;
+      } else if (S.base) {
+        S.cal.off = [e - S.base[0], n - S.base[1]]; S.placed = false;
+        if (S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true);
+      } else return;
       spotMap.set({ user: { u: tu, v: tv, heading: S.heading - (model.geoCfg.bearing || 0) } });
     };
-    sheet.querySelector('[data-s="done"]').onclick = closeSheet;
+    done.onclick = () => { closeSheet(); if (S.pose === 'manual' && !store.get('arTips')) coach(); };
   }
   function closeSheet() {
     sheet.hidden = true; sheet.className = 'v-sheet'; S.lining = false; el.classList.remove('lining');

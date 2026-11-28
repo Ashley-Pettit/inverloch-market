@@ -1,8 +1,9 @@
 import { buildModel, stallTitle, sizeText, nextMarket, dayWord, formatDate, esc, neighbourhoodBounds, solveSurvey } from './model.js';
 import { MapView, drawPlan, fitView, loadPhoto } from './plan.js';
 import { grabPermissions, GpsTrack, store } from './sensors.js';
+import { openSurvey, closeSurvey } from './survey.js';
 import { rootUrl, makeShareCard, canvasFile, nativeShare, qrCanvas, shareText } from './share.js';
-import { icon, toast, copyText, initUI, setShare, openShare, calendarFile, saveFile, directionsUrl } from './ui.js';
+import { icon, toast, copyText, initUI, setShare, openShare, calendarFile, saveFile, directionsUrl, locationHelp } from './ui.js';
 
 const app = document.getElementById('app');
 const html = document.documentElement;
@@ -90,7 +91,7 @@ async function boot() {
   applyGeo();
   initUI({ market: model.market, version: ver(), rootUrl: rootUrl() });
   window.addEventListener('hashchange', route);
-  window.addEventListener('popstate', () => { if (viewer && !(history.state && history.state.viewer)) viewer.close(); });
+  window.addEventListener('popstate', () => { if (viewer && !(history.state && history.state.viewer)) viewer.close(); if (!(history.state && history.state.survey)) closeSurvey(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
   window.addEventListener('pageshow', (e) => { if (e.persisted) checkVersion(); });
   route();
@@ -99,6 +100,7 @@ async function boot() {
 
 function route() {
   if (viewer) viewer.close();
+  closeSurvey();
   cleanup.forEach((f) => f()); cleanup = [];
   const h = decodeURIComponent(location.hash.replace(/^#/, ''));
   let id = null;
@@ -295,18 +297,20 @@ function stallView(s) {
     label(b, 'Finding you'); b.disabled = true; locStatus.hidden = false; locStatus.textContent = 'Looking for a GPS fix.';
     let first = true;
     track = new GpsTrack(model.geo);
+    let fitted = false;
+    const km = (d) => (d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d < 9500 ? 1 : 0)} km`);
     track.start((t) => {
-      const [u, v] = model.fromEN(t.est.e, t.est.n), d = Math.hypot(t.est.e - tEN[0], t.est.n - tEN[1]);
-      const onSite = d <= (model.geoCfg.radius || 300);
-      map.set({ user: onSite ? { u, v, acc: t.raw.acc } : null });
-      locStatus.textContent = onSite ? `You're about ${Math.round(d)} m from site ${s.id}. GPS is good to about ${Math.round(t.raw.acc)} m here.`
-        : `You're about ${d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d < 9500 ? 1 : 0)} km`} away, so you're off this map. Try again when you get to ${model.market.venue}.`;
-      if (first) {
-        first = false; b.disabled = false; label(b, 'Hide me');
-        if (onSite) { const pad = 8; map.fit({ u0: Math.min(u, s.u) - pad, v0: Math.min(v, s.v) - pad, u1: Math.max(u, s.u) + pad, v1: Math.max(v, s.v) + pad }, 6, true); }
-      }
+      const [u, v] = model.fromEN(t.est.e, t.est.n), d = Math.hypot(t.est.e - tEN[0], t.est.n - tEN[1]), a = t.acc, R = model.geoCfg.radius || 400;
+      if (first) { first = false; b.disabled = false; label(b, 'Hide me'); }
+      if (d - a > R) { map.set({ user: null }); locStatus.textContent = `You're about ${km(d)} away, so you're off this map. Try again when you get to ${model.market.venue}.`; return; }
+      map.set({ user: d <= R ? { u, v, acc: a } : null });
+      if (a > 40) { locStatus.textContent = `Finding you. GPS is only accurate to about ${km(a)} so far, so stand in the open for a moment.`; return; }
+      locStatus.textContent = `You're about ${Math.round(d)} m from site ${s.id}. GPS is good to about ${Math.round(a)} m here.`;
+      if (!fitted) { fitted = true; const pad = 8; map.fit({ u0: Math.min(u, s.u) - pad, v0: Math.min(v, s.v) - pad, u1: Math.max(u, s.u) + pad, v1: Math.max(v, s.v) + pad }, 6, true); }
     }, (err) => {
-      locStatus.textContent = err === 'denied' ? 'Location is switched off for this page. Allow it in your browser settings, then try again.' : "Your phone can't get a GPS fix yet. Stand in the open and try again.";
+      if (err !== 'denied' && track && track.raw) return;            // a passing hiccup: the watch restarts itself
+      locStatus.textContent = err === 'denied' ? `Location is switched off for this page. ${locationHelp()}` : "Still finding you. Stand in the open and give it a moment.";
+      if (err !== 'denied') return;
       if (first) { track.stop(); track = null; b.disabled = false; label(b, 'Locate me'); }
     });
   }
@@ -373,7 +377,7 @@ async function launch(stall, mode, btn) {
 // ------------------------------------------------------------------ organiser tools
 function organiserView() {
   document.title = `Organiser tools | ${model.market.short}`;
-  const g = model.geoCfg, root = rootUrl();
+  const g = model.geoCfg, root = rootUrl(), svN = ((store.get('survey') || {}).pts || []).length;
   app.innerHTML = `<main class="page">
     <nav class="crumb"><a href="#find">All sites</a></nav>
     <header class="mast"><p class="mast-market">${esc(model.market.short)}</p><h1>Organiser tools</h1></header>
@@ -396,14 +400,12 @@ function organiserView() {
       <p class="mono">${esc(root)}</p>
       <div class="actions"><a class="btn" data-act="saveqr" download="stall-finder-qr.png">Save QR picture</a><a class="btn" href="poster.png" download="stall-finder-poster.png">Save A4 poster</a></div>
     </section>
-    <section>
+    <section class="sv-card">
       <h2>Site survey</h2>
-      <p>Optional. Do this on site to make the camera view sit tighter on the real ground. Stand on a line end or corner, tap that dot on the map, then record. Three dots spread well apart is plenty.</p>
-      <canvas class="map map-wide" aria-label="Site map with survey points"></canvas>
-      <p class="status" id="sv-status" role="status">Tap the white dot you're standing on.</p>
-      <button class="btn btn-primary" type="button" id="sv-rec" disabled>Record my GPS here</button>
-      <ol class="sv-list" id="sv-list"></ol>
-      <div id="sv-out" hidden></div>
+      <p>Do this once on site so the camera view sits right on the painted lines. It takes about five minutes.</p>
+      <ol class="steps"><li>Stand on a painted line end and tap it on the map.</li><li>Hold still while it records for 15 seconds.</li><li>Do that at three ends, spread across the market.</li></ol>
+      <button class="btn btn-primary btn-big btn-full" type="button" data-act="survey">${icon('locate')}<span>${svN ? 'Carry on with the survey' : 'Start the site survey'}</span></button>
+      ${svN ? `<p class="fine">${svN} point${svN > 1 ? 's' : ''} saved on this phone so far.</p>` : ''}
     </section>
     <section>
       <h2>Position in use</h2>
@@ -440,58 +442,14 @@ function organiserView() {
     setTimeout(() => { if (clr.isConnected) { delete clr.dataset.armed; clr.textContent = 'Forget the survey saved on this phone'; clr.classList.remove('btn-danger'); } }, 5000);
   };
 
-  const map = new MapView(app.querySelector('.map'), model, { controls: true });
-  const status = app.querySelector('#sv-status'), rec = app.querySelector('#sv-rec'), list = app.querySelector('#sv-list'), out = app.querySelector('#sv-out');
-  const pegs = model.site.pegs || [], done = [];
-  let sel = null, gps = null, busy = false;
-  const paint = () => map.set({ labels: false, landmarks: false, pins: [
-    ...pegs.map((p) => ({ u: p.u, v: p.v, r: 5 })),
-    ...(sel ? [{ u: sel.u, v: sel.v, r: 9, fill: '#ffd21f' }] : []),
-    ...done.map((p, i) => ({ u: p.u, v: p.v, r: 10, fill: '#0f6e8c', stroke: '#fff', ink: '#fff', text: String(i + 1) })),
-  ] });
-  map.fit(model.bounds, 0); paint();
-  map.onTap = (u, v) => {
-    if (busy) return;
-    let best = null, bd = 5;
-    for (const p of pegs) { const d = Math.hypot(p.u - u, p.v - v); if (d < bd) { bd = d; best = p; } }
-    sel = best ? { u: best.u, v: best.v } : { u, v };
-    rec.disabled = false; status.textContent = best ? 'Dot chosen. Stand right on it, then record.' : 'Free point chosen. Stand right on it, then record.';
-    paint();
-  };
-  rec.onclick = () => {
-    if (!sel || busy) return;
-    busy = true; rec.disabled = true;
-    if (!gps) { gps = new GpsTrack(model.geo); gps.start(null, (err) => { status.textContent = err === 'denied' ? 'Location is switched off for this page. Allow it, then try again.' : 'No GPS fix yet. Stand in the open and try again.'; }); cleanup.push(() => gps.stop()); }
-    const fixes = []; let seen = gps.fixes; const t0 = Date.now();
-    const tick = setInterval(() => {
-      if (gps.fixes !== seen && gps.raw) { seen = gps.fixes; fixes.push({ ...gps.raw }); }
-      const left = Math.max(0, 15 - Math.round((Date.now() - t0) / 1000));
-      if (!gps.error) status.textContent = `Hold still. Recording, ${left} seconds to go (${fixes.length} readings).`;
-      if (left > 0) return;
-      clearInterval(tick); busy = false;
-      if (!fixes.length && gps.raw && performance.now() - gps.raw.t < 30000) fixes.push({ ...gps.raw });
-      if (!fixes.length) { status.textContent = 'No GPS reading yet. Stand in the open and try again.'; rec.disabled = false; return; }
-      let w = 0, e = 0, n = 0; for (const f of fixes) { const k = 1 / (f.acc * f.acc); w += k; e += f.e * k; n += f.n * k; }
-      const acc = fixes.reduce((a, f) => a + f.acc, 0) / fixes.length;
-      done.push({ ...sel, e: e / w, n: n / w, acc }); sel = null;
-      list.insertAdjacentHTML('beforeend', `<li>Point ${done.length}: ${fixes.length} readings, about ±${acc.toFixed(1)} m</li>`);
-      status.textContent = done.length < 2 ? 'Saved. Now walk to a dot well away from this one.' : 'Saved. Add another point, or use the result below.';
-      paint(); if (done.length >= 2) solve();
-    }, 500);
-    cleanup.push(() => clearInterval(tick));
-  };
-  function solve() {
-    const r = solveSurvey(model, done), param = `${r.lat},${r.lon},${r.bearing}`;
-    out.hidden = false;
-    out.innerHTML = `<h3>Survey result</h3>
-      <p class="mono" id="sv-text">"lat": ${r.lat}, "lon": ${r.lon}, "bearing": ${r.bearing}, "surveyed": true</p>
-      <p class="fine">Fit error ${r.rms.toFixed(1)} m across ${done.length} points${Math.abs(r.scale - 1) > 0.08 ? `. Distances are out by ${Math.round(Math.abs(r.scale - 1) * 100)}%, so re-check which dots were used` : ''}.</p>
-      <div class="actions"><button class="btn btn-primary" type="button" id="sv-use">Use it on this phone</button><button class="btn" type="button" id="sv-copy">Copy the numbers</button><button class="btn" type="button" id="sv-link">Copy a surveyed link</button></div>`;
-    out.querySelector('#sv-use').onclick = () => { store.set('geo', { lat: r.lat, lon: r.lon, bearing: r.bearing }); applyGeo(); toast('Survey saved on this phone'); route(); };
-    out.querySelector('#sv-copy').onclick = () => copy(out.querySelector('#sv-text').textContent, 'Numbers copied');
-    out.querySelector('#sv-link').onclick = () => copy(`${root}?geo=${param}`, 'Surveyed link copied');
-  }
-  cleanup.push(() => map.destroy());
+  app.querySelector('[data-act="survey"]').addEventListener('click', () => {
+    const D = window.DeviceOrientationEvent;                        // iPhones only allow the compass from inside a tap
+    const motion = D && typeof D.requestPermission === 'function' ? D.requestPermission().catch(() => 'denied') : null;
+    openSurvey(model, { rootUrl: root, motion,
+      onUse(r) { store.set('geo', { lat: r.lat, lon: r.lon, bearing: r.bearing }); applyGeo(); toast('Survey saved on this phone. The camera view now uses it.'); route(); },
+      onClose() { if (history.state && history.state.survey) history.back(); if (location.hash === '#organiser') route(); } });
+    try { history.pushState({ survey: 1 }, ''); } catch (e) { /* fine without it */ }
+  });
 }
 
 boot();

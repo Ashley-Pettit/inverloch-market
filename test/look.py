@@ -12,7 +12,7 @@ try:
         pg.goto(B + "s/11/"); pg.wait_for_selector("img.card", timeout=15000); pg.wait_for_timeout(700); pg.screenshot(path=f"{OUT}/look_stall.png", full_page=True)
         pg.fill("#nm", "Glade Honey"); pg.click('[data-act="name"]'); pg.wait_for_selector("img.card", timeout=15000); pg.wait_for_timeout(800)
         print("after name: h1 =", pg.inner_text("h1"), "| link =", pg.inner_text(".mono"))
-        pg.goto(B); pg.wait_for_selector(".bays .bay"); pg.wait_for_timeout(1200); pg.screenshot(path=f"{OUT}/look_finder.png", full_page=True)
+        pg.goto(B); pg.wait_for_selector(".bays .bay", state="attached"); pg.wait_for_timeout(1200); pg.screenshot(path=f"{OUT}/look_finder.png", full_page=True)
         pg.fill("#q", "99"); pg.wait_for_timeout(200); print("bad number help:", pg.inner_text("#qhelp"))
         pg.goto(B + "s/23/?visit&n=Bay%20Bakery"); pg.wait_for_selector(".hero"); pg.wait_for_timeout(900); pg.screenshot(path=f"{OUT}/look_visit.png", full_page=True)
         print("visitor h1:", pg.inner_text("h1"), "| ar button:", pg.inner_text('[data-act="ar"]'))

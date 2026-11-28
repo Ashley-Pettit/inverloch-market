@@ -17,7 +17,7 @@ try:
         for name, vp, mobile in (("375", {"width": 375, "height": 812}, True), ("1280", {"width": 1280, "height": 800}, False)):
             ctx = br.new_context(viewport=vp, device_scale_factor=2 if mobile else 1, is_mobile=mobile, has_touch=mobile, permissions=["geolocation", "camera"], geolocation={"latitude": lat, "longitude": lon, "accuracy": 5})
             pg = ctx.new_page(); pg.on("pageerror", lambda e: logs.append(f"[pageerror] {e}")); pg.on("console", lambda m: logs.append(m.text) if m.type == "error" else None)
-            pg.goto(BASE); pg.wait_for_selector(".bays .bay"); pg.wait_for_timeout(700)
+            pg.goto(BASE); pg.wait_for_selector(".bays .bay", state="attached"); pg.wait_for_timeout(700)
             print(name, "finder", json.dumps(pg.evaluate(CHECK))); pg.screenshot(path=f"{OUT}/ux_{name}_finder.png")
             pg.goto(BASE + "s/50/"); pg.wait_for_selector("img.card", timeout=15000); pg.wait_for_timeout(500)
             print(name, "stall", json.dumps(pg.evaluate(CHECK)))

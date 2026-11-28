@@ -162,11 +162,11 @@ function finderView() {
     </section>
     <section>
       <h2>All ${model.stalls.length} sites</h2>
-      <p class="fine lead">Grouped the way they sit on the ground. The gold patch shows where each group is.</p>
-      ${groups.map((g, i) => `<div class="group">
-        <div class="group-head"><canvas class="thumb" data-g="${i}" aria-hidden="true"></canvas><h3>Sites ${esc(g[0].id)} to ${esc(g[g.length - 1].id)}</h3></div>
+      <p class="fine lead">Grouped the way they sit on the ground. Tap a group to see its sites.</p>
+      ${groups.map((g, i) => `<details class="group">
+        <summary class="group-head"><canvas class="thumb" data-g="${i}" aria-hidden="true"></canvas><span class="gh-t"><h3>Sites ${esc(g[0].id)} to ${esc(g[g.length - 1].id)}</h3><small>${g.length} sites</small></span><span class="chev" aria-hidden="true"></span></summary>
         <div class="bays" role="list">${g.map(chip).join('')}</div>
-      </div>`).join('')}
+      </details>`).join('')}
     </section>
     <section>
       <h2>The whole market</h2>
@@ -174,10 +174,9 @@ function finderView() {
       <p class="fine">Tap a site on the map to open it. Pinch to zoom.</p>
       <a class="btn btn-full walk-btn" href="#walk">${icon('cube')}<span>Walk around the market in 3D</span></a>
     </section>
-    <section>
-      <h2>How it works</h2>
+    <section><details class="fold"><summary><h2>How it works</h2><span class="chev" aria-hidden="true"></span></summary>
       <ol class="steps"><li>Pick your site number.</li><li>See it on the site map.</li><li>Follow the arrow with your phone camera.</li></ol>
-    </section>
+    </details></section>
     ${store.get('admin') ? '' : `<section><h2>Running the market?</h2>${orgCard()}</section>`}
     ${footer(false)}
   </main>`;
@@ -201,7 +200,13 @@ function finderView() {
       const ok = !t || s.id.startsWith(t) || (s.name && s.name.toLowerCase().includes(t));
       b.classList.toggle('off', !ok); if (ok) shown++;
     }
-    app.querySelectorAll('.group').forEach((g) => { g.hidden = !!t && !g.querySelector('.bay:not(.off)'); });
+    app.querySelectorAll('.group').forEach((g) => {
+      const any = !!g.querySelector('.bay:not(.off)');
+      if (t && g.dataset.was == null) g.dataset.was = g.open ? '1' : '';
+      g.hidden = !!t && !any;
+      if (t) g.open = any;
+      else if (g.dataset.was != null) { g.open = g.dataset.was === '1'; delete g.dataset.was; }
+    });
     hit = model.byId.get(t) || (shown === 1 ? model.byId.get(bays.find((b) => !b.classList.contains('off')).dataset.id) : null);
     go.disabled = !hit;
     go.textContent = hit ? `Show site ${hit.id}` : 'Show my site';
@@ -439,12 +444,12 @@ function organiserView() {
       <p class="fine">The link preview shows a close-up map of their site. The picture adds their name, the date and a QR code, handy for email or print.</p>
     </section>
     <section>
-      <h2>Entry QR code</h2>
+      <details class="fold"><summary><h2>Entry QR code</h2><span class="chev" aria-hidden="true"></span></summary>
       <p>Print it for the gate, or send it to stallholders. It opens the app.</p>
       <div class="qr-box"></div>
       <p class="mono">${esc(root)}</p>
       <div class="actions"><a class="btn" data-act="saveqr" download="inverloch-market-qr.png">Save QR picture</a><a class="btn" href="poster.png" download="inverloch-market-poster.png">Save A4 poster</a></div>
-    </section>
+    </details></section>
     <section class="sv-card">
       <h2>Site survey</h2>
       <p>Do this each week once the lines are painted, so the camera view sits right on them. It takes about five minutes.</p>
@@ -453,18 +458,18 @@ function organiserView() {
       ${svN ? `<p class="fine">${svN} point${svN > 1 ? 's' : ''} saved on this phone so far.</p>` : ''}
     </section>
     <section>
-      <h2>Position in use</h2>
+      <details class="fold"><summary><h2>Position in use</h2><span class="chev" aria-hidden="true"></span></summary>
       <p class="mono">lat ${g.lat}, lon ${g.lon}, map-up bearing ${g.bearing}°</p>
       <p class="fine">${model.surveyed ? 'Set by a site survey.' : 'Lined up against satellite imagery, which is good to a few metres. A site survey will tighten it.'}</p>
       ${store.get('geo') ? '<button class="btn" type="button" id="sv-clear">Forget the survey saved on this phone</button>' : ''}
-    </section>
+    </details></section>
     <section>
-      <h2>Admin tools on this phone</h2>
+      <details class="fold"><summary><h2>Admin tools on this phone</h2><span class="chev" aria-hidden="true"></span></summary>
       <p>${store.get('admin') ? 'On. This phone has the organiser tools above: the line marking camera (with Fix my spot and Line it up), the 3D walk and publishing.' : 'Off. Turn this on to unlock the line marking camera, the 3D walk and publishing on this phone.'}</p>
       <button class="btn${store.get('admin') ? '' : ' btn-primary'}" type="button" id="adm">${store.get('admin') ? 'Turn admin tools off' : 'Turn admin tools on'}</button>
-    </section>
+    </details></section>
     ${store.get('admin') ? `<section id="pub">
-      <h2>Publish from this phone</h2>
+      <details class="fold"><summary><h2>Publish from this phone</h2><span class="chev" aria-hidden="true"></span></summary>
       ${hasKey() ? `<p>Set up. Survey results can be published for everyone with one tap.</p>
       <button class="btn" type="button" id="key-del">Remove the GitHub key</button>`
     : `<p>One-time setup so this phone can publish survey results for everyone.</p>
@@ -476,7 +481,7 @@ function organiserView() {
       <div class="form2 one"><div><label class="field" for="key-in">GitHub key</label><input id="key-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></div></div>
       <button class="btn btn-primary btn-full key-save" type="button" id="key-save">Save the key</button>
       <p class="fine">The key stays on this phone only and can only change this app.</p>`}
-    </section>` : ''}
+    </details></section>` : ''}
     ${footer(false, true)}
   </main>`;
 

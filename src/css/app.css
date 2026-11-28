@@ -77,10 +77,21 @@ input, select { font: 600 17px var(--font); color: var(--ink); }
 .pick label { display: block; font: 800 19px/1.25 var(--font); letter-spacing: -0.015em; margin-bottom: 12px; }
 .pick input { font-size: 20px; font-weight: 700; }
 .lead { margin: -6px 0 4px; }
-.group { padding: 16px 0 2px; border-top: 1px solid var(--line); margin-top: 14px; }
-.group:first-of-type { border-top: 0; margin-top: 6px; padding-top: 6px; }
-.group-head { display: flex; align-items: center; gap: 12px; }
+.group { padding: 10px 0; border-top: 1px solid var(--line); }
+.group:first-of-type { border-top: 0; }
+.group-head { display: flex; align-items: center; gap: 12px; min-height: 56px; cursor: pointer; list-style: none; border-radius: 12px; }
+.group-head::-webkit-details-marker, .fold > summary::-webkit-details-marker { display: none; }
+.gh-t { flex: 1; display: grid; gap: 2px; }
 .group-head h3 { margin: 0; font: 800 16px/1.2 var(--font); }
+.gh-t small { font: 500 13.5px/1.2 var(--font); color: var(--muted); }
+.chev { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--tint); position: relative; }
+.chev::after { content: ""; position: absolute; left: 12px; top: 10px; width: 8px; height: 8px; border-right: 2.5px solid var(--green); border-bottom: 2.5px solid var(--green); transform: rotate(45deg); transition: transform 0.18s; }
+details[open] > summary .chev::after { transform: translate(0, 4px) rotate(225deg); }
+.fold > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; list-style: none; min-height: 44px; }
+.fold > summary h2 { margin: 0; }
+.fold[open] > summary { margin-bottom: 10px; }
+.group-head:focus-visible, .fold > summary:focus-visible { outline: 3px solid rgba(0, 51, 141, 0.35); outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .chev::after { transition: none; } }
 .thumb { border-radius: 10px; flex: none; background: #2f5d33; }
 .bays { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 8px; margin-top: 12px; }
 .bay { display: grid; place-items: center; background: var(--tint); color: var(--green-dark); font: 800 17px/1 var(--font); border-radius: 12px; text-decoration: none; min-height: 48px; padding: 4px; transition: background 0.12s, transform 0.12s; }

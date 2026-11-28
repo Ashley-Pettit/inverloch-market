@@ -14,7 +14,7 @@ try:
         pg = ctx.new_page()
         pg.on("console", lambda m: logs.append(f"[{m.type}] {m.text}") if m.type in ("error", "warning") else None)
         pg.on("pageerror", lambda e: logs.append(f"[pageerror] {e}"))
-        pg.goto(BASE); pg.wait_for_selector(".bays .bay"); pg.wait_for_timeout(900)
+        pg.goto(BASE); pg.wait_for_selector(".bays .bay", state="attached"); pg.wait_for_timeout(900)
         pg.screenshot(path=f"{OUT}/1_finder.png", full_page=True)
         pg.fill("#q", "23"); pg.wait_for_timeout(200)
         pg.screenshot(path=f"{OUT}/2_finder_typed.png")

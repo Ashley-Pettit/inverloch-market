@@ -11,7 +11,7 @@ try:
         st = next(x for x in D["stalls"] if x["id"] == "44"); f = math.radians(st["face"])
         here = ll(st["u"] + math.sin(f) * 3.8, st["v"] + math.cos(f) * 3.8)       # 2.3 m in front of site 44's line
         brg = (st["face"] + 180 + G["bearing"]) % 360                                  # looking at the site
-        pg.goto(B + "#organiser"); pg.wait_for_selector("#adm"); pg.click("#adm"); pg.wait_for_selector('[data-act="paint"]')
+        pg.goto(B + "#organiser"); pg.wait_for_selector('[data-act="adm-on"]'); pg.click('[data-act="adm-on"]'); pg.wait_for_selector('[data-act="paint"]')
         pg.evaluate("([a,b]) => { window.__geo.fix = {lat:a, lon:b, acc:4}; }", list(here))
         pg.click('[data-act="paint"]'); pg.wait_for_selector(".viewer")
         pg.evaluate(f"() => setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', {{alpha: {(360-brg+12)%360}, beta: 70, gamma: 0, absolute: true}})), 50)")

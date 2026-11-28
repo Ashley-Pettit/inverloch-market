@@ -17,7 +17,7 @@ try:
         st = next(x for x in D["stalls"] if x["id"] == "44"); f = math.radians(st["face"])
         here = ll(st["u"] + math.sin(f) * 6, st["v"] + math.cos(f) * 6)
         brg = (st["face"] + 180 + G["bearing"]) % 360
-        pg.goto(B + "#organiser"); pg.wait_for_selector("#adm"); pg.evaluate("localStorage.setItem('paintTips','1')"); pg.click("#adm"); pg.wait_for_selector('[data-act="paint"]')
+        pg.goto(B + "#organiser"); pg.wait_for_selector('[data-act="adm-on"]'); pg.evaluate("localStorage.setItem('paintTips','1')"); pg.click('[data-act="adm-on"]'); pg.wait_for_selector('[data-act="paint"]')
         pg.evaluate("([a,b]) => { window.__geo.fix = {lat:a, lon:b, acc:4}; }", list(here))
         pg.click('[data-act="paint"]'); pg.wait_for_selector(".viewer")
         pg.evaluate(f"() => setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', {{alpha: {(360-brg+12)%360}, beta: 72, gamma: 0, absolute: true}})), 50)")

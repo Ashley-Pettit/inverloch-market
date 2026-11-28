@@ -89,7 +89,7 @@ try:
 
         # ---------- 3. organiser switch, then the full-screen site survey
         pg.goto(B + "#organiser"); pg.wait_for_selector('[data-act="survey"]'); pg.evaluate("window.__surveySeconds = 2; window.__geo.fix = null; window.__geo.quick = null")
-        t0 = pg.inner_text("#adm"); pg.click("#adm"); time.sleep(0.5); t1 = pg.inner_text("#adm")
+        pg.click("details.fold:has(#adm) summary"); t0 = pg.inner_text("#adm"); pg.click("#adm"); time.sleep(0.5); t1 = pg.text_content("#adm")
         check("organiser page: admin switch turns off", t0 == "Turn admin tools off" and t1 == "Turn admin tools on" and pg.evaluate("localStorage.getItem('admin')") is None, (t0, t1))
         pg.click('[data-act="survey"]'); pg.wait_for_selector(".survey"); time.sleep(1)
         check("survey opens full screen with a waiting prompt", "Please stand still in the open for GPS to connect" in pg.inner_text(".sv-step") and pg.is_disabled(".sv-rec"))

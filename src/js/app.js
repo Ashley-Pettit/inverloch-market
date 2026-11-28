@@ -40,6 +40,8 @@ const footer = (visitor, onOrg) => `<footer class="foot">
   <a href="#" data-ui="about">About Stall Finder</a>
   <p>${esc(model.market.mapCredit || '')}. Stall finder version <span class="ver">${esc(ver())}</span></p>
 </footer>`;
+const orgCard = () => `<a class="org-card" href="#organiser">${icon('tools', 26)}<span><b>Organiser tools</b>
+  <small>Mark out the lines, walk the market in 3D, the weekly survey, and links for stallholders</small></span>${icon('go')}</a>`;
 function linkFor(s, name, visit) {
   const q = [];
   if (geoParam) q.push(`geo=${geoParam}`);
@@ -132,6 +134,7 @@ function finderView() {
       <p class="banner-sub">${esc(model.market.short)}, ${esc(model.market.venue)}</p>
       ${when ? `<p class="chip">${esc(when)}</p>` : ''}
     </header>
+    ${store.get('admin') ? orgCard() : ''}
     ${last ? `<a class="again" href="#site-${esc(last.id)}"><span class="bay bay-s">${esc(last.id)}</span><span class="again-t"><small>Last time</small>${esc(stallTitle(last))}</span>${icon('go')}</a>` : ''}
     <section class="pick">
       <label for="q">${named ? 'Site number or stall name' : 'What\'s your site number?'}</label>
@@ -158,6 +161,7 @@ function finderView() {
       <h2>How it works</h2>
       <ol class="steps"><li>Pick your site number.</li><li>See it on the site map.</li><li>Follow the arrow with your phone camera.</li></ol>
     </section>
+    ${store.get('admin') ? '' : `<section><h2>Running the market?</h2>${orgCard()}</section>`}
     ${footer(false)}
   </main>`;
   setShare({ url: rootUrl(), title: `Stall Finder: ${model.market.short}`, text: `Find your stall site at the ${model.market.short}, ${model.market.venue}.`, image: 'og/market.jpg', sheetTitle: 'Share Stall Finder' });
@@ -387,6 +391,16 @@ function organiserView() {
   app.innerHTML = `<main class="page">
     <nav class="crumb"><a href="#find">All sites</a></nav>
     <header class="mast"><p class="mast-market">${esc(model.market.short)}</p><h1>Organiser tools</h1></header>
+    ${store.get('admin') ? '' : `<section class="sv-card">
+      <h2>Admin tools are off on this phone</h2>
+      <p>Turn them on to mark out the lines, walk the market in 3D, line up the camera view and publish the weekly survey.</p>
+      <button class="btn btn-primary btn-big btn-full" type="button" data-act="adm-on">Turn admin tools on</button>
+    </section>`}
+    ${store.get('admin') ? `<section class="sv-card">
+      <h2>Walk the market in 3D</h2>
+      <p>Walk between the rows with an example gazebo on every site. Good for planning and showing people the layout.</p>
+      <button class="btn btn-primary btn-big btn-full" type="button" data-act="walk">${icon('cube')}<span>Walk the market</span></button>
+    </section>` : ''}
     ${store.get('admin') ? `<section class="sv-card">
       <h2>Mark out the lines</h2>
       <p>A camera view for painting: it shows every row line, the tick at each site boundary, the pegs and the site numbers on the grass.</p>
@@ -485,6 +499,18 @@ function organiserView() {
     kd.dataset.armed = '1'; kd.textContent = 'Tap again to remove the key'; kd.classList.add('btn-danger');
     setTimeout(() => { if (kd.isConnected) { delete kd.dataset.armed; kd.textContent = 'Remove the GitHub key'; kd.classList.remove('btn-danger'); } }, 5000);
   };
+  const on = app.querySelector('[data-act="adm-on"]');
+  if (on) on.onclick = () => { store.set('admin', 1); toast('Admin tools on for this phone'); route(); window.scrollTo(0, 0); };
+  const wb = app.querySelector('[data-act="walk"]');
+  if (wb) wb.addEventListener('click', async () => {
+    wb.disabled = true;
+    try {
+      const { openWalk } = await import('./walk.js');
+      viewer = openWalk(model, { onClose() { viewer = null; if (history.state && history.state.viewer) history.back(); } });
+      try { history.pushState({ viewer: 1 }, ''); } catch (e) { /* fine without it */ }
+    } catch (e) { console.error(e); toast('The 3D view could not start on this phone.', 6000); }
+    wb.disabled = false;
+  });
   const pb = app.querySelector('[data-act="paint"]');
   if (pb) pb.addEventListener('click', () => launch(null, 'ar', pb, { paint: true, visitor: false }));
   app.querySelector('#adm').addEventListener('click', () => {

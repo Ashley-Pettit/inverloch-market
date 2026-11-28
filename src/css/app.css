@@ -184,6 +184,11 @@ a.nbt:active { background: var(--line); }
 .v-mini { position: absolute; right: 10px; bottom: calc(74px + var(--safe-b)); width: 108px; height: 108px; padding: 0; border: 2px solid #fff; border-radius: 18px; overflow: hidden; background: var(--green-dark); cursor: pointer; }
 .v-mini canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
 .v-pivot { font-weight: 700; color: var(--green); margin-top: 6px; }
+.walk .w-mini { width: 132px; height: 132px; }
+.w-stick { position: absolute; width: 112px; height: 112px; margin: -56px 0 0 -56px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.55); background: rgba(16, 32, 26, 0.18); pointer-events: none; opacity: 0.55; transition: opacity 0.15s; }
+.w-stick.on { opacity: 1; transition: none; }
+.w-stick i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255, 255, 255, 0.9); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
+.walk .v-sheet .pick-row { display: flex; gap: 10px; }
 .v-mini.static { cursor: default; pointer-events: none; }
 .viewer.nobar .v-bar { display: none; }
 .viewer.nobar .v-guide, .viewer.nobar .v-mini { bottom: calc(12px + var(--safe-b)); }
@@ -308,5 +313,11 @@ html.sheet-open, html.sheet-open body { overflow: hidden; }
 .sv-score span { font: 600 15px/1.4 var(--font); }
 .sv-score[data-q="good"] { background: #e3f5e8; color: #14532d; }
 .sv-score[data-q="poor"] { background: #fdecea; color: #7f1d1d; }
+.org-card { display: flex; align-items: center; gap: 14px; margin: 14px 0 4px; padding: 16px; border-radius: 18px; background: var(--green-dark); color: #fff; text-decoration: none; box-shadow: 0 6px 18px rgba(18, 51, 31, 0.22); }
+.org-card .ic { flex: none; color: var(--gold); }
+.org-card > span { flex: 1; display: grid; gap: 3px; }
+.org-card b { font: 800 19px/1.2 var(--font); }
+.org-card small { font: 500 14px/1.35 var(--font); color: rgba(255, 255, 255, 0.82); }
+.org-card:active { transform: scale(0.99); }
 .sv-card .steps { margin: 4px 0 6px; }
 .v-help { margin: 6px 0 0; padding-left: 20px; display: grid; gap: 6px; font-size: 15px; }

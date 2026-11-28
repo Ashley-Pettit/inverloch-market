@@ -44,7 +44,7 @@ export const standalone = () => (window.matchMedia && matchMedia('(display-mode:
 const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
-window.addEventListener('appinstalled', () => { installEvt = null; toast('Stall Finder is on your home screen'); });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('Inverloch Farmers Market is on your home screen'); });
 
 let ctx = { market: null, version: 'dev', rootUrl: '' };
 let shareTarget = null;
@@ -65,7 +65,7 @@ export function initUI(c) {
   ctx = { ...ctx, ...c };
   const bar = document.createElement('header');
   bar.className = 'topbar';
-  bar.innerHTML = `<a class="tb-home" href="./#find" aria-label="Stall Finder, all sites">${MARK}<span>Stall Finder</span></a>
+  bar.innerHTML = `<a class="tb-home" href="./#find" aria-label="Inverloch Farmers Market, all sites">${MARK}<span>Inverloch Farmers Market</span></a>
     <div class="tb-actions">
       <button class="tb-btn" type="button" id="tb-share" aria-label="Share">${icon('share', 22)}</button>
       <button class="tb-btn" type="button" id="tb-menu" aria-label="Menu" aria-haspopup="dialog">${icon('menu', 22)}</button>
@@ -138,16 +138,17 @@ export function closeSheet() {
 function openMenu() {
   const row = (ic, label, attr, sub = '') => `<li><a class="mrow" ${attr}>${icon(ic)}<span><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span></a></li>`;
   const app = standalone()
-    ? `<li><div class="mrow done">${icon('tick')}<span><b>You're using the app</b><small>Stall Finder is on your home screen</small></span></div></li>`
+    ? `<li><div class="mrow done">${icon('tick')}<span><b>You're using the app</b><small>It's on your home screen</small></span></div></li>`
     : row('phone', 'Get the app', 'href="#" data-ui="install"', 'Add it to your home screen. Works with no signal.');
   openSheet('Menu', `<ul class="mlist">
-      ${row('share', 'Share Stall Finder', 'href="#" data-ui="share"', 'Send the link, or show the QR code')}
+      ${row('share', 'Share the app', 'href="#" data-ui="share"', 'Send the link, or show the QR code')}
       ${app}
+      ${row('cube', 'Walk the market in 3D', 'href="./#walk" data-close', 'Look around the layout, with an example stall on every site')}
       ${row('info', 'About', 'href="#" data-ui="about"', 'Where the map comes from, and your privacy')}
       ${row('tools', 'Organiser tools', 'href="./#organiser" data-close', 'Links for stallholders, QR poster, site survey')}
       ${row('out', 'Lions Club market page', `href="${esc(ctx.market.info)}" rel="noopener" target="_blank" data-close`, 'Dates, fees and applications')}
     </ul>
-    <p class="fine center">Stall Finder version <span class="ver">${esc(ctx.version)}</span></p>`, (el) => {
+    <p class="fine center">App version <span class="ver">${esc(ctx.version)}</span></p>`, (el) => {
     el.querySelectorAll('[data-close]').forEach((a) => a.addEventListener('click', () => closeSheet()));
   });
 }
@@ -183,26 +184,26 @@ export function openShare(t = shareTarget) {
 function openInstall() {
   const K = { share: icon('share', 16), plus: icon('plus', 16), dots: icon('dots', 16), more: icon('hdots', 16) };
   let body;
-  const lead = '<p>Add Stall Finder to your home screen and it opens full screen from its own icon. Once it has opened once, the map and the camera view still work with no signal at The Glade.</p>';
+  const lead = '<p>Add Inverloch Farmers Market to your home screen and it opens full screen from its own icon. Once it has opened once, the map and the camera view still work with no signal at The Glade.</p>';
   if (standalone()) body = `<div class="ok-line">${icon('tick')} You're using the app</div>`;
   else if (inFrame) {
     body = `${lead}<p>Open the link in Safari (iPhone) or Chrome (Android), then add it from there.</p>
       <div class="linkbox"><input type="text" readonly value="${esc(ctx.rootUrl)}" aria-label="Link"><button class="btn" type="button" data-s="copy">${icon('copy', 18)}<span>Copy</span></button></div>`;
   } else if (installEvt) {
-    body = `${lead}<button class="btn btn-primary btn-big btn-full" type="button" data-s="install">${icon('phone')}<span>Install Stall Finder</span></button>`;
+    body = `${lead}<button class="btn btn-primary btn-big btn-full" type="button" data-s="install">${icon('phone')}<span>Install the app</span></button>`;
   } else if (device.os === 'ios') {
     const first = device.browser === 'Safari'
       ? `<li>Tap the Share button ${K.share} at the bottom of Safari.<small>On newer iPhones it's inside the ${K.more} button.</small></li>`
       : `<li>Tap the Share button ${K.share} in ${device.browser}'s address bar or menu.<small>If there's no Add to Home Screen option, open the page in Safari instead.</small></li>`;
-    body = `${lead}<ol class="isteps">${first}<li>Scroll down and tap <b>Add to Home Screen</b> ${K.plus}</li><li>Tap <b>Add</b>. The Stall Finder icon is now on your home screen.</li></ol>`;
+    body = `${lead}<ol class="isteps">${first}<li>Scroll down and tap <b>Add to Home Screen</b> ${K.plus}</li><li>Tap <b>Add</b>. The Inverloch Farmers Market icon is now on your home screen.</li></ol>`;
   } else if (device.os === 'android') {
     body = device.browser === 'Samsung'
       ? `${lead}<ol class="isteps"><li>Tap the menu <b>☰</b> at the bottom right.</li><li>Tap <b>Add page to</b>, then <b>Home screen</b>.</li><li>Tap <b>Add</b>.</li></ol>`
-      : `${lead}<ol class="isteps"><li>Tap the menu ${K.dots} at the top right of Chrome.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Install</b>. Stall Finder opens full screen, like any other app.</li></ol>`;
+      : `${lead}<ol class="isteps"><li>Tap the menu ${K.dots} at the top right of Chrome.</li><li>Tap <b>Add to Home screen</b> or <b>Install app</b>.</li><li>Tap <b>Install</b>. Inverloch Farmers Market opens full screen, like any other app.</li></ol>`;
   } else {
     body = `${lead}<div class="qr-row"><div class="qr-slot"></div><p><b>Open it on your phone</b>Point your phone's camera at this code, then tap Menu and Get the app there.</p></div>`;
   }
-  openSheet('Get the app', `<div class="appcard">${MARK}<div><b>Stall Finder</b><span>${esc(ctx.market.short)}</span></div></div>${body}`, (el) => {
+  openSheet('Get the app', `<div class="appcard">${MARK}<div><b>Inverloch Farmers Market</b><span>Find your stall site</span></div></div>${body}`, (el) => {
     const slot = el.querySelector('.qr-slot'); if (slot) { const c = qrCanvas(ctx.rootUrl, 480); c.className = 'qr-m'; slot.appendChild(c); }
     const cp = el.querySelector('[data-s="copy"]'); if (cp) cp.addEventListener('click', () => copyText(ctx.rootUrl, 'Link copied'));
     const ib = el.querySelector('[data-s="install"]');
@@ -213,8 +214,8 @@ function openInstall() {
 // ------------------------------------------------------------------ about
 function openAbout() {
   const m = ctx.market, c = m.contact || {};
-  openSheet('About Stall Finder', `<div class="prose">
-    <p>Stall Finder shows stallholders at the ${esc(m.name)} where their site is at ${esc(m.venue)}: on the site map and through the phone camera.</p>
+  openSheet('About this app', `<div class="prose">
+    <p>This app shows stallholders at the ${esc(m.name)} where their site is at ${esc(m.venue)}: on the site map and through the phone camera.</p>
     <h3>Where the map comes from</h3>
     <p>The Lions Club's site map from August 2026, lined up with satellite imagery. Positions are good to a few metres, so the painted line on the grass is always the final word.</p>
     <h3>Your privacy</h3>
@@ -222,7 +223,7 @@ function openAbout() {
     ${c.name ? `<h3>Questions about your site</h3>
     <p>Market enquiries: ${esc(c.name)}${c.phone ? `, <a href="tel:${esc(c.phone.replace(/\s/g, ''))}">${esc(c.phone)}</a>` : ''}${c.email ? `, <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''}.</p>` : ''}
     <p><a href="${esc(m.info)}" rel="noopener" target="_blank">Market details on the Lions Club page</a></p>
-    <p class="fine">Stall Finder version <span class="ver">${esc(ctx.version)}</span></p>
+    <p class="fine">App version <span class="ver">${esc(ctx.version)}</span></p>
   </div>`);
 }
 

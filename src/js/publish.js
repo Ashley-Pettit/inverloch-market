@@ -17,7 +17,7 @@ async function gh(path, opts = {}, key = store.get(KEY)) {
       ...(opts.body ? { 'Content-Type': 'application/json' } : {}) } });
   } catch (e) { throw new Error("Couldn't reach GitHub. Check your signal and try again."); }
   if (r.status === 401) throw new Error("GitHub didn't accept the key. It may be mistyped or expired. Make a new one in Organiser tools.");
-  if (r.status === 403 || r.status === 404) throw new Error('The key can\'t change Stall Finder. It needs access to inverloch-market with Contents set to "Read and write".');
+  if (r.status === 403 || r.status === 404) throw new Error('The key can\'t change this app. It needs access to inverloch-market with Contents set to "Read and write".');
   if (r.status === 409 || r.status === 422) throw new Error('Someone else changed the map at the same moment. Try again.');
   if (!r.ok) throw new Error(`GitHub said no (${r.status}). Try again in a minute.`);
   return r.json();

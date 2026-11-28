@@ -18,7 +18,7 @@ try:
         # menu
         pg.click("#tb-menu"); pg.wait_for_selector(".sheet.on"); pg.wait_for_timeout(300)
         rows = pg.eval_on_selector_all(".mrow b", "e => e.map(x => x.textContent)")
-        check("menu lists share, get the app, about, organiser, Lions page", rows == ["Share Stall Finder", "Get the app", "About", "Organiser tools", "Lions Club market page"], rows)
+        check("menu lists share, get the app, about, organiser, Lions page", rows == ["Share the app", "Get the app", "Walk the market in 3D", "About", "Organiser tools", "Lions Club market page"], rows)
         check("menu shows the version", pg.inner_text(".sheet .ver") == "test")
         pg.screenshot(path=f"{OUT}/c_menu.png")
         pg.keyboard.press("Escape"); pg.wait_for_timeout(350); check("Escape closes the sheet", not pg.is_visible(".sheet"))
@@ -44,7 +44,7 @@ try:
         # stall page: share target, calendar, directions
         pg.goto(B + "s/45/"); pg.wait_for_selector("img.card", timeout=15000); pg.wait_for_timeout(400)
         pg.click("#tb-share"); pg.wait_for_selector(".sheet.on"); pg.wait_for_timeout(300)
-        check("stall page share: titled for the site, with its own picture", pg.inner_text("#sheet-title") == "Share site 45" and "og/45.jpg" in pg.get_attribute(".share-prev img", "src") and "/s/45/?visit" in pg.input_value(".linkbox input"))
+        check("stall page share: titled for the site, with its own picture", pg.inner_text("#sheet-title") == "Share site 45" and "og/v45.jpg" in pg.get_attribute(".share-prev img", "src") and pg.input_value(".linkbox input").endswith("/v/45/"))
         pg.keyboard.press("Escape"); pg.wait_for_timeout(300)
         with pg.expect_download() as dl: pg.click('[data-act="cal"]')
         ics = open(dl.value.path()).read()

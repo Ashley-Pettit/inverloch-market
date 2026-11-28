@@ -10,9 +10,9 @@ const app = document.getElementById('app');
 const html = document.documentElement;
 const params = new URLSearchParams(location.search);
 const clean = (t) => String(t || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
-const PAGE_STALL = html.dataset.stall || params.get('s') || decodeURIComponent((location.pathname.match(/\/s\/([^/]+)\/?$/) || [])[1] || '');
+const PAGE_STALL = html.dataset.stall || params.get('s') || decodeURIComponent((location.pathname.match(/\/[sv]\/([^/]+)\/?$/) || [])[1] || '');
 const PAGE_NAME = clean(params.get('n'));
-const VISITOR = params.has('visit');                       // a customer opening a stall's shared link
+const VISITOR = params.has('visit') || html.dataset.visit === '1' || /\/v\/[^/]+\/?$/.test(location.pathname);   // a customer opening a stall's shared link
 if (PAGE_NAME && PAGE_STALL && !VISITOR) store.set('myName', { id: PAGE_STALL, name: PAGE_NAME });
 const ver = () => html.dataset.version || 'dev';
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -37,17 +37,16 @@ const footer = (visitor, onOrg) => `<footer class="foot">
   ${visitor ? `<a href="${esc(rootUrl())}">Got a stall? Find your own site</a>` : ''}
   <a href="${esc(model.market.info)}" rel="noopener">Market details on the Lions Club page</a>
   ${visitor || onOrg ? '' : '<a href="#organiser">Organiser tools</a>'}
-  <a href="#" data-ui="about">About Stall Finder</a>
-  <p>${esc(model.market.mapCredit || '')}. Stall finder version <span class="ver">${esc(ver())}</span></p>
+  <a href="#" data-ui="about">About this app</a>
+  <p>${esc(model.market.mapCredit || '')}. App version <span class="ver">${esc(ver())}</span></p>
 </footer>`;
 const orgCard = () => `<a class="org-card" href="#organiser">${icon('tools', 26)}<span><b>Organiser tools</b>
   <small>Mark out the lines, walk the market in 3D, the weekly survey, and links for stallholders</small></span>${icon('go')}</a>`;
 function linkFor(s, name, visit) {
   const q = [];
   if (geoParam) q.push(`geo=${geoParam}`);
-  if (visit) q.push('visit');
   if (name) q.push(`n=${encodeURIComponent(name)}`);
-  return `${rootUrl()}s/${encodeURIComponent(s.id)}/${q.length ? `?${q.join('&')}` : ''}`;
+  return `${rootUrl()}${visit ? 'v' : 's'}/${encodeURIComponent(s.id)}/${q.length ? `?${q.join('&')}` : ''}`;   // v/ pages carry the customer preview
 }
 
 function applyGeo() {
@@ -117,7 +116,23 @@ function route() {
   if (!scrollToShare) window.scrollTo(0, 0);
   if (id && model.byId.has(id)) return stallView(model.byId.get(id));
   if (h === 'organiser') return organiserView();
+  if (h === 'walk') { finderView(); openWalkView(); return; }
   return finderView();
+}
+
+// ------------------------------------------------------------------ 3D walk (#walk)
+let walkBack = false;                                   // opened from a button in the app, so Close can go back
+document.addEventListener('click', (e) => { if (e.target.closest('a[href$="#walk"]')) walkBack = true; }, true);
+async function openWalkView() {
+  try {
+    const { openWalk } = await import('./walk.js');
+    if (location.hash !== '#walk' || viewer) return;
+    viewer = openWalk(model, { onClose() {
+      viewer = null;
+      if (location.hash === '#walk') { if (walkBack) history.back(); else { history.replaceState(null, '', '#find'); route(); } }
+      walkBack = false;
+    } });
+  } catch (e) { console.error(e); toast('The 3D view could not start on this phone.', 6000); }
 }
 
 // ------------------------------------------------------------------ finder
@@ -156,6 +171,7 @@ function finderView() {
       <h2>The whole market</h2>
       <canvas class="map map-wide" aria-label="Site map of the market with every stall site numbered"></canvas>
       <p class="fine">Tap a site on the map to open it. Pinch to zoom.</p>
+      <a class="btn btn-full walk-btn" href="#walk">${icon('cube')}<span>Walk around the market in 3D</span></a>
     </section>
     <section>
       <h2>How it works</h2>
@@ -164,7 +180,7 @@ function finderView() {
     ${store.get('admin') ? '' : `<section><h2>Running the market?</h2>${orgCard()}</section>`}
     ${footer(false)}
   </main>`;
-  setShare({ url: rootUrl(), title: `Stall Finder: ${model.market.short}`, text: `Find your stall site at the ${model.market.short}, ${model.market.venue}.`, image: 'og/market.jpg', sheetTitle: 'Share Stall Finder' });
+  setShare({ url: rootUrl(), title: `${model.market.short}: find your stall site`, text: `Find your stall site at the ${model.market.short}, ${model.market.venue}.`, image: 'og/market.jpg', sheetTitle: 'Share the app' });
   loadPhoto(model).then((photo) => {
     app.querySelectorAll('canvas.thumb').forEach((cv) => {
       const w = 132, h = Math.round(w * (model.bounds.v1 - model.bounds.v0) / (model.bounds.u1 - model.bounds.u0)), d = Math.min(window.devicePixelRatio || 1, 3);
@@ -297,7 +313,7 @@ function stallView(s) {
   cleanup.push(() => map.destroy());
 
   let file = null, alive = true, track = null;
-  setShare({ url, title: `${stallTitle(s)}, ${model.market.short}`, text: shareText(model, s), image: `og/${s.id}.jpg`, file: () => file, sheetTitle: visitor ? 'Share this stall' : `Share site ${s.id}` });
+  setShare({ url, title: `${stallTitle(s)}, ${model.market.short}`, text: shareText(model, s), image: `og/v${s.id}.jpg`, file: () => file, sheetTitle: visitor ? 'Share this stall' : `Share site ${s.id}` });
   cleanup.push(() => { alive = false; if (track) track.stop(); });
   const tEN = model.toEN(s.u, s.v), locStatus = app.querySelector('#loc-status');
   const label = (b, t) => { b.querySelector('span').textContent = t; };
@@ -399,7 +415,7 @@ function organiserView() {
     ${store.get('admin') ? `<section class="sv-card">
       <h2>Walk the market in 3D</h2>
       <p>Walk between the rows with an example gazebo on every site. Good for planning and showing people the layout.</p>
-      <button class="btn btn-primary btn-big btn-full" type="button" data-act="walk">${icon('cube')}<span>Walk the market</span></button>
+      <a class="btn btn-primary btn-big btn-full" href="#walk">${icon('cube')}<span>Walk the market</span></a>
     </section>` : ''}
     ${store.get('admin') ? `<section class="sv-card">
       <h2>Mark out the lines</h2>
@@ -414,22 +430,24 @@ function organiserView() {
         <div><label class="field" for="lk-site">Site</label><select id="lk-site">${model.stalls.map((x) => `<option value="${esc(x.id)}">Site ${esc(x.id)}</option>`).join('')}</select></div>
         <div><label class="field" for="lk-name">Stall name</label><input id="lk-name" maxlength="40" autocomplete="off" placeholder="e.g. Glade Honey"></div>
       </div>
-      <div class="lk-out"><div class="lk-qr"></div>
+      <div class="lk-out"><div class="lk-card" aria-label="Picture that goes with the link"></div>
         <div class="lk-side"><p class="mono" id="lk-url"></p>
-          <div class="actions"><button class="btn btn-primary" type="button" id="lk-copy">Copy link</button><button class="btn" type="button" id="lk-share">${icon('share')}<span>Share</span></button></div></div>
+          <div class="actions"><button class="btn btn-primary" type="button" id="lk-share">${icon('share')}<span>Share link and picture</span></button>
+          <button class="btn" type="button" id="lk-copy">Copy link</button><a class="btn" id="lk-save" download="site.png">Save picture</a></div></div>
       </div>
+      <p class="fine">The link preview shows a close-up map of their site. The picture adds their name, the date and a QR code, handy for email or print.</p>
     </section>
     <section>
       <h2>Entry QR code</h2>
-      <p>Print it for the gate, or send it to stallholders. It opens the stall finder.</p>
+      <p>Print it for the gate, or send it to stallholders. It opens the app.</p>
       <div class="qr-box"></div>
       <p class="mono">${esc(root)}</p>
-      <div class="actions"><a class="btn" data-act="saveqr" download="stall-finder-qr.png">Save QR picture</a><a class="btn" href="poster.png" download="stall-finder-poster.png">Save A4 poster</a></div>
+      <div class="actions"><a class="btn" data-act="saveqr" download="inverloch-market-qr.png">Save QR picture</a><a class="btn" href="poster.png" download="inverloch-market-poster.png">Save A4 poster</a></div>
     </section>
     <section class="sv-card">
       <h2>Site survey</h2>
       <p>Do this each week once the lines are painted, so the camera view sits right on them. It takes about five minutes.</p>
-      <ol class="steps"><li>Stand on a painted line end and tap it on the map.</li><li>Hold still while it records for 15 seconds.</li><li>Do that at three ends, spread across the market.</li><li>${store.get('admin') && hasKey() ? 'Tap Publish for everyone.' : 'Use it on this phone, or send the numbers to whoever looks after Stall Finder.'}</li></ol>
+      <ol class="steps"><li>Stand on a painted line end and tap it on the map.</li><li>Hold still while it records for 15 seconds.</li><li>Do that at three ends, spread across the market.</li><li>${store.get('admin') && hasKey() ? 'Tap Publish for everyone.' : 'Use it on this phone, or send the numbers to whoever looks after the app.'}</li></ol>
       <button class="btn btn-primary btn-big btn-full" type="button" data-act="survey">${icon('locate')}<span>${svN ? 'Carry on with today\'s survey' : 'Start this week\'s survey'}</span></button>
       ${svN ? `<p class="fine">${svN} point${svN > 1 ? 's' : ''} saved on this phone so far.</p>` : ''}
     </section>
@@ -441,7 +459,7 @@ function organiserView() {
     </section>
     <section>
       <h2>Admin tools on this phone</h2>
-      <p>${store.get('admin') ? 'On. The camera view on this phone shows Fix my spot, Line it up and Tap where I am.' : 'Off. Stallholders get a camera view where the stalls stay put. Turn this on to fine-tune it with Fix my spot, Line it up and Tap where I am.'}</p>
+      <p>${store.get('admin') ? 'On. This phone has the organiser tools above: the line marking camera (with Fix my spot and Line it up), the 3D walk and publishing.' : 'Off. Turn this on to unlock the line marking camera, the 3D walk and publishing on this phone.'}</p>
       <button class="btn${store.get('admin') ? '' : ' btn-primary'}" type="button" id="adm">${store.get('admin') ? 'Turn admin tools off' : 'Turn admin tools on'}</button>
     </section>
     ${store.get('admin') ? `<section id="pub">
@@ -450,7 +468,7 @@ function organiserView() {
       <button class="btn" type="button" id="key-del">Remove the GitHub key</button>`
     : `<p>One-time setup so this phone can publish survey results for everyone.</p>
       <ol class="steps"><li>Open <a href="${KEY_URL}" target="_blank" rel="noopener">GitHub's new key page</a> and sign in.</li>
-      <li>Name it Stall Finder and pick the longest expiry.</li>
+      <li>Name it Inverloch Farmers Market and pick the longest expiry.</li>
       <li>Under Repository access, pick Only select repositories, then inverloch-market.</li>
       <li>Under Permissions, set Contents to Read and write.</li>
       <li>Tap Generate token, copy it and paste it here.</li></ol>
@@ -461,19 +479,34 @@ function organiserView() {
     ${footer(false, true)}
   </main>`;
 
-  setShare({ url: root, title: `Stall Finder: ${model.market.short}`, text: `Find your stall site at the ${model.market.short}.`, image: 'og/market.jpg', sheetTitle: 'Share Stall Finder' });
-  const lkSite = app.querySelector('#lk-site'), lkName = app.querySelector('#lk-name'), lkUrl = app.querySelector('#lk-url'), lkQr = app.querySelector('.lk-qr');
+  setShare({ url: root, title: `${model.market.short}: find your stall site`, text: `Find your stall site at the ${model.market.short}.`, image: 'og/market.jpg', sheetTitle: 'Share the app' });
+  const lkSite = app.querySelector('#lk-site'), lkName = app.querySelector('#lk-name'), lkUrl = app.querySelector('#lk-url'), lkCard = app.querySelector('.lk-card'), lkSave = app.querySelector('#lk-save');
   const lkLink = () => linkFor(model.byId.get(lkSite.value), clean(lkName.value), false);
-  let lkT = 0;
-  const lkPaint = () => { const u = lkLink(); lkUrl.textContent = u; lkQr.innerHTML = ''; const c = qrCanvas(u, 360); c.className = 'qr-s'; lkQr.appendChild(c); };
+  let lkT = 0, lkFile = null, lkGen = 0;
+  // the picture is made ahead of time, so tapping Share can hand it straight to the phone
+  const lkPaint = async () => {
+    const u = lkLink(), st = model.byId.get(lkSite.value), n = clean(lkName.value), my = ++lkGen;
+    lkUrl.textContent = u; lkFile = null; lkSave.removeAttribute('href');
+    const cv = await makeShareCard(model, st, u, { who: 'stallholder', name: n });
+    if (my !== lkGen || !lkCard.isConnected) return;
+    cv.className = 'lk-pic'; lkCard.replaceChildren(cv);
+    const fname = `site-${st.id}${n ? `-${n.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}` : ''}.png`;
+    lkSave.href = cv.toDataURL('image/png'); lkSave.download = fname;
+    lkFile = await canvasFile(cv, fname);
+  };
   lkSite.addEventListener('change', lkPaint);
   lkName.addEventListener('input', () => { clearTimeout(lkT); lkT = setTimeout(lkPaint, 250); });
   app.querySelector('#lk-copy').addEventListener('click', () => copy(lkLink(), 'Link copied'));
   app.querySelector('#lk-share').addEventListener('click', async () => {
     const st = model.byId.get(lkSite.value), n = clean(lkName.value);
-    const text = `${n ? `${n}, your` : 'Your'} site at the ${model.market.short} is site ${st.id}. This link shows you where it is.`;
+    const nm = nextMarket(model.market);
+    const text = `${n ? `${n}, your` : 'Your'} site at the ${model.market.short}${nm ? ` on ${formatDate(nm.date)}` : ''} is site ${st.id}${nm && nm.setup ? `. Set up from ${nm.setup}` : ''}. This link shows you where it is and walks you to it with your phone camera:`;
     if (!navigator.share) { copy(lkLink(), "Sharing isn't available here, so the link has been copied instead"); return; }
-    try { await navigator.share({ title: `Site ${st.id}`, text, url: lkLink() }); } catch (e) { /* cancelled */ }
+    const withPic = lkFile && navigator.canShare && navigator.canShare({ files: [lkFile] });
+    try {
+      // with a picture, the link goes in the message itself: some apps drop a separate link when a picture comes too
+      await navigator.share(withPic ? { title: `Site ${st.id}`, text: `${text} ${lkLink()}`, files: [lkFile] } : { title: `Site ${st.id}`, text, url: lkLink() });
+    } catch (e) { /* cancelled */ }
   });
   lkPaint();
 
@@ -501,16 +534,6 @@ function organiserView() {
   };
   const on = app.querySelector('[data-act="adm-on"]');
   if (on) on.onclick = () => { store.set('admin', 1); toast('Admin tools on for this phone'); route(); window.scrollTo(0, 0); };
-  const wb = app.querySelector('[data-act="walk"]');
-  if (wb) wb.addEventListener('click', async () => {
-    wb.disabled = true;
-    try {
-      const { openWalk } = await import('./walk.js');
-      viewer = openWalk(model, { onClose() { viewer = null; if (history.state && history.state.viewer) history.back(); } });
-      try { history.pushState({ viewer: 1 }, ''); } catch (e) { /* fine without it */ }
-    } catch (e) { console.error(e); toast('The 3D view could not start on this phone.', 6000); }
-    wb.disabled = false;
-  });
   const pb = app.querySelector('[data-act="paint"]');
   if (pb) pb.addEventListener('click', () => launch(null, 'ar', pb, { paint: true, visitor: false }));
   app.querySelector('#adm').addEventListener('click', () => {

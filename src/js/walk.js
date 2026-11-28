@@ -1,5 +1,6 @@
-// Walk around the market in 3D: the site map on the ground, an example gazebo on every site,
-// a thumb stick to walk and a drag to look. Arrow keys or WASD and the mouse on a computer.
+// Walk around the market in 3D: the site map on the ground, an example gazebo on every site.
+// Phone: the stick at bottom left walks (up and down) and turns (left and right); drag anywhere else to look,
+// and the view follows your finger. Computer: arrow keys or W A S D, and drag with the mouse.
 import { THREE, createWorld } from './world.js';
 import { MapView, loadPhoto } from './plan.js';
 import { DEG, clamp, esc, norm360 } from './model.js';
@@ -14,7 +15,7 @@ export function openWalk(model, hooks = {}) {
   el.innerHTML = `
     <canvas class="v-gl"></canvas>
     <div class="v-drag"></div>
-    <div class="w-stick" aria-hidden="true"><i></i></div>
+    <div class="w-stick" aria-hidden="true"><b class="w-up">▲</b><b class="w-l">◀</b><b class="w-r">▶</b><i></i></div>
     <div class="v-top">
       <button class="v-btn v-close" type="button">Close</button>
       <div class="v-title"><span class="v-name">Walk the market</span></div>
@@ -54,7 +55,7 @@ export function openWalk(model, hooks = {}) {
   let noteT = 0;
   function say(t, ms = 6000) { note.textContent = t; note.hidden = false; clearTimeout(noteT); noteT = setTimeout(() => { note.hidden = true; }, ms); }
   const touchy = matchMedia('(pointer: coarse)').matches;
-  say(touchy ? 'Left thumb to walk. Drag anywhere else to look around.' : 'Arrow keys or W A S D to walk. Drag to look around.', 7000);
+  say(touchy ? 'Push the stick to walk and turn. Drag anywhere else to look around.' : 'Arrow keys or W A S D to walk and turn. Drag to look around.', 7000);
 
   function goTo(st) {
     const [e, n] = model.toEN(st.front[0] + st.f[0] * 9, st.front[1] + st.f[1] * 9);
@@ -69,11 +70,12 @@ export function openWalk(model, hooks = {}) {
 
   // ---------- thumb stick on the left, look on the right (touch); drag to look with a mouse
   const roles = new Map();
-  const home = () => { stick.style.left = '84px'; stick.style.top = `${el.clientHeight - 210}px`; stick.classList.remove('on'); stick.firstElementChild.style.transform = ''; };
+  const home = () => { stick.style.left = '86px'; stick.style.top = `${el.clientHeight - 214}px`; stick.classList.remove('on'); stick.firstElementChild.style.transform = ''; };
   home();
   drag.addEventListener('pointerdown', (e) => {
     drag.setPointerCapture(e.pointerId);
-    const walkSide = e.pointerType !== 'mouse' && e.clientX < el.clientWidth * 0.45 && ![...roles.values()].some((r) => r.kind === 'stick');
+    // the stick lives in the bottom-left corner; a touch anywhere there grabs it
+    const walkSide = e.pointerType !== 'mouse' && e.clientX < el.clientWidth * 0.5 && e.clientY > el.clientHeight * 0.5 && ![...roles.values()].some((r) => r.kind === 'stick');
     if (walkSide) { roles.set(e.pointerId, { kind: 'stick', x0: e.clientX, y0: e.clientY }); stick.style.left = `${e.clientX}px`; stick.style.top = `${e.clientY}px`; stick.classList.add('on'); }
     else roles.set(e.pointerId, { kind: 'look', x: e.clientX, y: e.clientY });
   });
@@ -85,13 +87,13 @@ export function openWalk(model, hooks = {}) {
       stick.firstElementChild.style.transform = `translate(${dx}px, ${dy}px)`;
       S.move = [dx / max, -dy / max];
     } else {
-      S.yaw = norm360(S.yaw - (e.clientX - r.x) * 0.28); S.pitch = clamp(S.pitch + (e.clientY - r.y) * 0.22, -75, 60);
+      S.yaw = norm360(S.yaw + (e.clientX - r.x) * 0.3); S.pitch = clamp(S.pitch - (e.clientY - r.y) * 0.22, -75, 60);   // the view follows your finger
       r.x = e.clientX; r.y = e.clientY;
     }
   });
   const lift = (e) => { const r = roles.get(e.pointerId); roles.delete(e.pointerId); if (r && r.kind === 'stick') { S.move = [0, 0]; home(); } };
   drag.addEventListener('pointerup', lift); drag.addEventListener('pointercancel', lift);
-  const KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', KeyD: 'r', ArrowLeft: 'tl', ArrowRight: 'tr' };
+  const KEYS = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'tl', KeyD: 'tr', ArrowLeft: 'tl', ArrowRight: 'tr', KeyQ: 'l', KeyE: 'r' };
   const kd = (e) => { if (e.key === 'Escape') { close(); return; } const k = KEYS[e.code]; if (k && !sheet.contains(e.target)) { S.keys.add(k); e.preventDefault(); } };
   const ku = (e) => { const k = KEYS[e.code]; if (k) S.keys.delete(k); };
   window.addEventListener('keydown', kd); window.addEventListener('keyup', ku);
@@ -137,7 +139,10 @@ export function openWalk(model, hooks = {}) {
     if (S.closed) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
-    let [sx, sy] = S.move;
+    // stick: up and down walk, left and right turn (a little dead zone so walking straight stays straight)
+    const turn = Math.abs(S.move[0]) > 0.15 ? (S.move[0] - Math.sign(S.move[0]) * 0.15) / 0.85 : 0;
+    S.yaw = norm360(S.yaw + turn * 85 * dt);
+    let sx = 0, sy = Math.abs(S.move[1]) > 0.12 ? S.move[1] : 0;
     if (S.keys.has('f')) sy = 1; if (S.keys.has('b')) sy = -1; if (S.keys.has('l')) sx = -1; if (S.keys.has('r')) sx = 1;
     if (S.keys.has('tl')) S.yaw = norm360(S.yaw - 90 * dt); if (S.keys.has('tr')) S.yaw = norm360(S.yaw + 90 * dt);
     const len = Math.hypot(sx, sy);

@@ -51,27 +51,72 @@ def bay(d, x, y, w, h, text, lw=10):
     f = F("Jakarta-800", int(h * (0.5 if len(text) > 2 else 0.6)))
     d.text((x + w / 2, y + h / 2), text, font=f, fill=MARK, anchor="mm")
 
-def og(path, target=None):
+def zoom(w, h, target, span=34):
+    """Close-up of the site map around one site: the site in gold with its number, its neighbours numbered."""
+    k = w / span; hs = h / k                                     # metres shown across and down
+    u0 = min(max(target["u"] - span / 2, b[0]), b[2] - span); v0 = min(max(target["v"] - hs / 2, b[1]), b[3] - hs)
+    PW, PH = photo.size; ku = PW / (b[2] - b[0])
+    box = (round((u0 - b[0]) * ku), round(PH - (v0 + hs - b[1]) * ku), round((u0 + span - b[0]) * ku), round(PH - (v0 - b[1]) * ku))
+    base = Image.new("RGB", (box[2] - box[0], box[3] - box[1]), TURF5)
+    base.paste(photo.crop((max(box[0], 0), max(box[1], 0), min(box[2], PW), min(box[3], PH))), (max(-box[0], 0), max(-box[1], 0)))
+    im = base.resize((w, h), Image.LANCZOS).convert("RGBA")
+    ov = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(ov)
+    xy = lambda p: ((p[0] - u0) * k, h - (p[1] - v0) * k)
+    num = F("Jakarta-800", max(18, int(k * 1.25)))
+    for s in stalls:
+        pts = [xy(p) for p in corners(s)]
+        if all(x < -50 or x > w + 50 or y < -50 or y > h + 50 for x, y in pts): continue
+        me = s["id"] == target["id"]
+        d.polygon(pts, fill=(255, 210, 31, 255) if me else (18, 51, 31, 175), outline=(16, 32, 26, 255) if me else (255, 255, 255, 235))
+        cx, cy = xy((s["u"], s["v"]))
+        d.text((cx, cy), s["id"], font=num, fill=INK if me else WHITE, anchor="mm")
+    cx, cy = xy((target["u"], target["v"])); r = max(target["w"], 3) * k * 0.95
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), outline=(255, 210, 31, 255), width=max(4, w // 140))
+    return Image.alpha_composite(im, ov).convert("RGB")
+
+def fit_text(d, text, font_name, size, max_w):
+    while size > 18 and d.textlength(text, font=F(font_name, size)) > max_w: size -= 2
+    return F(font_name, size)
+
+def og(path, target=None, visitor=False):
     W, H = 1200, 630
     im = Image.new("RGB", (W, H), TURF9); d = ImageDraw.Draw(im)
-    mw = 660; pm = plan(mw, target); mx, my = W - mw - 48, (H - pm.height) // 2 + 40
-    im.paste(pm, (mx, my)); d.rectangle((mx - 3, my - 3, mx + mw + 2, my + pm.height + 2), outline=WHITE, width=5)
-    d.text((mx, my - 20), f"{mk['venue']}, Inverloch", font=F("Jakarta-600", 30), fill=WHITE, anchor="ls")
-    if target:
-        bay(d, 48, 60, 300, 230, target["id"])
-        d.text((48, 356), "Find us at", font=F("Jakarta-600", 44), fill=WHITE, anchor="ls")
-        d.text((48, 452), f"Site {target['id']}", font=F("Jakarta-800", 92), fill=MARK, anchor="ls")
-        if target.get("name"): d.text((48, 508), target["name"][:26], font=F("Jakarta-600", 32), fill=WHITE, anchor="ls")
-    else:
+    if not target:
+        mw = 660; pm = plan(mw); mx, my = W - mw - 48, (H - pm.height) // 2 + 40
+        im.paste(pm, (mx, my)); d.rectangle((mx - 3, my - 3, mx + mw + 2, my + pm.height + 2), outline=WHITE, width=5)
+        d.text((mx, my - 20), f"{mk['venue']}, Inverloch", font=F("Jakarta-600", 30), fill=WHITE, anchor="ls")
         bay(d, 48, 60, 300, 230, "?")
         d.text((48, 380), "Find your", font=F("Jakarta-800", 72), fill=WHITE, anchor="ls")
         d.text((48, 462), "stall site", font=F("Jakarta-800", 72), fill=MARK, anchor="ls")
-    d.text((48, 566), mk["short"], font=F("Jakarta-600", 32), fill=WHITE, anchor="ls")
-    im.save(path, quality=84, optimize=True)
+        d.text((48, 566), mk["short"], font=F("Jakarta-600", 32), fill=WHITE, anchor="ls")
+        im.save(path, quality=84, optimize=True); return
+    # close-up map on the right with the whole market as a small inset
+    mw, mh, mx, my = 620, 534, W - 620 - 40, 48
+    im.paste(zoom(mw, mh, target), (mx, my))
+    inset = plan(214, target); ix, iy = mx + mw - inset.width - 14, my + mh - inset.height - 14
+    d.rectangle((ix - 4, iy - 4, ix + inset.width + 3, iy + inset.height + 3), fill=WHITE); im.paste(inset, (ix, iy))
+    d.rectangle((mx - 3, my - 3, mx + mw + 2, my + mh + 2), outline=WHITE, width=5)
+    tw = mx - 48 - 36
+    bay(d, 48, 48, 236, 180, target["id"])
+    if visitor:
+        d.text((48, 312), "Find us at", font=F("Jakarta-600", 44), fill=WHITE, anchor="ls")
+        d.text((48, 400), f"Site {target['id']}", font=fit_text(d, f"Site {target['id']}", "Jakarta-800", 88, tw), fill=MARK, anchor="ls")
+        if target.get("name"): d.text((48, 452), target["name"][:26], font=fit_text(d, target["name"][:26], "Jakarta-600", 34, tw), fill=WHITE, anchor="ls")
+        d.text((48, 520), "Tap for a map and the way", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
+        d.text((48, 554), "to the stall.", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
+    else:
+        d.text((48, 304), "Your stall site", font=fit_text(d, "Your stall site", "Jakarta-800", 52, tw), fill=WHITE, anchor="ls")
+        d.text((48, 396), f"Site {target['id']}", font=fit_text(d, f"Site {target['id']}", "Jakarta-800", 88, tw), fill=MARK, anchor="ls")
+        d.text((48, 450), f"About {target['w']:.0f} by {target['d']:.0f} m. The painted", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
+        d.text((48, 484), "line is your front edge.", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
+    d.text((48, 600), mk["short"], font=fit_text(d, mk["short"], "Jakarta-600", 28, tw), fill=WHITE, anchor="ls")
+    im.save(path, quality=82, optimize=True)
 
 os.makedirs(os.path.join(OUT, "og"), exist_ok=True)
 og(os.path.join(OUT, "og/market.jpg"))
-for s in stalls: og(os.path.join(OUT, f"og/{s['id']}.jpg"), s)
+for s in stalls:
+    og(os.path.join(OUT, f"og/{s['id']}.jpg"), s)                     # for the stallholder
+    og(os.path.join(OUT, f"og/v{s['id']}.jpg"), s, visitor=True)      # for their customers
 
 # app icons: a painted stall bay with a gold map pin dropping into it
 def icon(size, rounded=False, inset=1.0, path=None):
@@ -94,7 +139,7 @@ icon(180, path="img/icon-180.png").convert("RGB").save(os.path.join(OUT, "img/ic
 icon(192, rounded=True, path="img/icon-192.png"); icon(512, rounded=True, path="img/icon-512.png")
 icon(512, inset=0.72).convert("RGB").save(os.path.join(OUT, "img/icon-maskable-512.png"))
 json.dump({
-    "name": f"Stall Finder: {mk['short']}", "short_name": "Stall Finder",
+    "name": mk["short"], "short_name": "Inverloch Market",
     "description": f"Find your stall site at the {mk['short']}, {mk['venue']}: on the map and through your camera.",
     "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait",
     "background_color": "#f2f4ef", "theme_color": "#f2f4ef", "lang": "en-AU",
@@ -120,8 +165,8 @@ open(os.path.join(OUT, "sw.js"), "w").write(sw)
 # pages
 src = open(os.path.join(OUT, "index.html")).read()
 for ref in ('href="css/', 'src="js/', 'href="fonts/'): src = src.replace(ref, ref.replace('="', f'="{AV}'))
-def page(html, *, title, og_title, og_desc, og_img, url, stall="", base=""):
-    html = html.replace('data-stall=""', f'data-stall="{stall}"').replace('data-version="dev"', f'data-version="{a.version}"').replace('data-site=""', f'data-site="{SITE}"')
+def page(html, *, title, og_title, og_desc, og_img, url, stall="", base="", visit=False):
+    html = html.replace('data-stall=""', f'data-stall="{stall}"' + (' data-visit="1"' if visit else '')).replace('data-version="dev"', f'data-version="{a.version}"').replace('data-site=""', f'data-site="{SITE}"')
     html = html.replace("<!--BASE-->", base)
     html = re.sub(r"<title>.*?</title>", f"<title>{title}</title>", html)
     for prop, val in (("og:title", og_title), ("og:description", og_desc), ("og:image", og_img), ("og:url", url)):
@@ -135,8 +180,12 @@ for s in stalls:
     name = s.get("name") or f"Site {s['id']}"
     d_ = os.path.join(OUT, "s", s["id"]); os.makedirs(d_, exist_ok=True)
     open(os.path.join(d_, "index.html"), "w").write(page(src, title=f"{name} | {mk['short']}", stall=s["id"], base='<base href="../../">',
-        og_title=f"Find us at site {s['id']}, {mk['short']}", og_desc=f"We're at site {s['id']} at {mk['venue']}, Inverloch. Tap for the way to our stall.",
+        og_title=f"Your stall site: site {s['id']}, {mk['short']}", og_desc=f"See where site {s['id']} is at {mk['venue']}, then let your phone camera walk you to it.",
         og_img=SITE + f"og/{s['id']}.jpg", url=SITE + f"s/{s['id']}/"))
+    d_ = os.path.join(OUT, "v", s["id"]); os.makedirs(d_, exist_ok=True)
+    open(os.path.join(d_, "index.html"), "w").write(page(src, title=f"{name} | {mk['short']}", stall=s["id"], base='<base href="../../">', visit=True,
+        og_title=f"Find us at site {s['id']}, {mk['short']}", og_desc=f"We're at site {s['id']} at {mk['venue']}, Inverloch. Tap for a map and the way to our stall.",
+        og_img=SITE + f"og/v{s['id']}.jpg", url=SITE + f"v/{s['id']}/"))
 open(os.path.join(OUT, ".nojekyll"), "w").write("")
 
 # entry QR code and printable A4 poster
@@ -145,13 +194,15 @@ if SITE:
     qr.save(os.path.join(OUT, "img/entry-qr.png"), scale=20, border=3, dark=INK)
     W, H = 1654, 2339
     po = Image.new("RGB", (W, H), TURF9); d = ImageDraw.Draw(po)
-    d.text((W / 2, 210), "Stallholders", font=F("Jakarta-800", 150), fill=WHITE, anchor="mm")
-    d.text((W / 2, 390), "Find your site", font=F("Jakarta-800", 150), fill=MARK, anchor="mm")
+    d.text((W / 2, 110), f"{mk['short']}, {mk['venue']}", font=F("Jakarta-600", 50), fill=(214, 228, 218), anchor="mm")
+    d.text((W / 2, 250), "Stallholders", font=F("Jakarta-800", 140), fill=WHITE, anchor="mm")
+    d.text((W / 2, 410), "Find your site", font=F("Jakarta-800", 140), fill=MARK, anchor="mm")
     q = Image.open(os.path.join(OUT, "img/entry-qr.png")).convert("RGB").resize((840, 840), Image.NEAREST)
     po.paste(q, ((W - 840) // 2, 520)); d.rectangle(((W - 840) // 2 - 8, 512, (W + 840) // 2 + 7, 1367), outline=WHITE, width=8)
     d.text((W / 2, 1470), "Scan with your phone camera,", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
     d.text((W / 2, 1552), "pick your site number, and follow the arrow.", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
-    pm = plan(1180); po.paste(pm, ((W - 1180) // 2, 1650)); d.rectangle(((W - 1180) // 2 - 4, 1646, (W + 1180) // 2 + 3, 1650 + pm.height + 3), outline=WHITE, width=5)
+    d.text((W / 2, 1616), "No app to install. It works in your phone's browser.", font=F("Jakarta-600", 38), fill=(214, 228, 218), anchor="mm")
+    pm = plan(1180); po.paste(pm, ((W - 1180) // 2, 1690)); d.rectangle(((W - 1180) // 2 - 4, 1686, (W + 1180) // 2 + 3, 1690 + pm.height + 3), outline=WHITE, width=5)
     d.text((W / 2, H - 80), SITE.replace("https://", "").rstrip("/"), font=F("Jakarta-600", 46), fill=WHITE, anchor="mm")
     po.save(os.path.join(OUT, "poster.png"), optimize=True)
 print(f"built {OUT}: {len(stalls)} stall pages, version {a.version}, site {SITE or '(relative)'}")

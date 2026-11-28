@@ -248,7 +248,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
         <button class="btn" type="button" data-r="link">Copy surveyed link</button>
         <button class="btn" type="button" data-r="more">Add another point</button>
       </div>
-      <p class="fine">${canPub ? 'Publishing updates the live app for everyone in about a minute.' : 'To publish it for everyone from this phone, set up publishing in Organiser tools (admin tools on). Or send the numbers to whoever looks after Stall Finder.'}</p>
+      <p class="fine">${canPub ? 'Publishing updates the live app for everyone in about a minute.' : 'To publish it for everyone from this phone, set up publishing in Organiser tools (admin tools on). Or send the numbers to whoever looks after the app.'}</p>
       <p class="mono">${esc(numbers)}</p>`, (sh) => {
       sh.querySelector('[data-r="use"]').onclick = () => { closeSheet(); close(); onUse && onUse(r); };
       const pb = sh.querySelector('[data-r="pub"]');
@@ -267,7 +267,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
       sh.querySelector('[data-r="link"]').onclick = () => copyText(link, 'Surveyed link copied');
       sh.querySelector('[data-r="more"]').onclick = closeSheet;
       const s2 = sh.querySelector('[data-r="share"]');
-      if (s2) s2.onclick = async () => { try { await navigator.share({ title: 'Stall Finder site survey', text: `Stall Finder site survey: ${numbers}. Fit ${r.rms.toFixed(1)} m across ${pts.length} points.`, url: link }); } catch (e) { /* cancelled */ } };
+      if (s2) s2.onclick = async () => { try { await navigator.share({ title: 'Inverloch Farmers Market site survey', text: `Inverloch Farmers Market site survey: ${numbers}. Fit ${r.rms.toFixed(1)} m across ${pts.length} points.`, url: link }); } catch (e) { /* cancelled */ } };
     });
   }
 

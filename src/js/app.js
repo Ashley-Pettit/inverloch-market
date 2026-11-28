@@ -304,7 +304,8 @@ function stallView(s) {
       if (first) { first = false; b.disabled = false; label(b, 'Hide me'); }
       if (d - a > R) { map.set({ user: null }); locStatus.textContent = `You're about ${km(d)} away, so you're off this map. Try again when you get to ${model.market.venue}.`; return; }
       map.set({ user: d <= R ? { u, v, acc: a } : null });
-      if (a > 40) { locStatus.textContent = `Finding you. GPS is only accurate to about ${km(a)} so far, so stand in the open for a moment.`; return; }
+      const ra = t.raw ? t.raw.acc : a;
+      if (ra > 10) { locStatus.textContent = `Please stand still in the open for GPS to connect. It's within about ${km(ra)} so far.`; return; }
       locStatus.textContent = `You're about ${Math.round(d)} m from site ${s.id}. GPS is good to about ${Math.round(a)} m here.`;
       if (!fitted) { fitted = true; const pad = 8; map.fit({ u0: Math.min(u, s.u) - pad, v0: Math.min(v, s.v) - pad, u1: Math.max(u, s.u) + pad, v1: Math.max(v, s.v) + pad }, 6, true); }
     }, (err) => {
@@ -413,6 +414,11 @@ function organiserView() {
       <p class="fine">${model.surveyed ? 'Set by a site survey.' : 'Lined up against satellite imagery, which is good to a few metres. A site survey will tighten it.'}</p>
       ${store.get('geo') ? '<button class="btn" type="button" id="sv-clear">Forget the survey saved on this phone</button>' : ''}
     </section>
+    <section>
+      <h2>Admin tools on this phone</h2>
+      <p>${store.get('admin') ? 'On. The camera view on this phone shows Fix my spot, Line it up and Tap where I am.' : 'Off. Stallholders get a camera view where the stalls stay put. Turn this on to fine-tune it with Fix my spot, Line it up and Tap where I am.'}</p>
+      <button class="btn${store.get('admin') ? '' : ' btn-primary'}" type="button" id="adm">${store.get('admin') ? 'Turn admin tools off' : 'Turn admin tools on'}</button>
+    </section>
     ${footer(false, true)}
   </main>`;
 
@@ -442,6 +448,11 @@ function organiserView() {
     setTimeout(() => { if (clr.isConnected) { delete clr.dataset.armed; clr.textContent = 'Forget the survey saved on this phone'; clr.classList.remove('btn-danger'); } }, 5000);
   };
 
+  app.querySelector('#adm').addEventListener('click', () => {
+    const on = !store.get('admin');
+    if (on) store.set('admin', 1); else store.del('admin');
+    toast(on ? 'Admin tools on for this phone' : 'Admin tools off for this phone'); route();
+  });
   app.querySelector('[data-act="survey"]').addEventListener('click', () => {
     const D = window.DeviceOrientationEvent;                        // iPhones only allow the compass from inside a tap
     const motion = D && typeof D.requestPermission === 'function' ? D.requestPermission().catch(() => 'denied') : null;

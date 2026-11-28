@@ -36,35 +36,56 @@ try:
         s25 = next(x for x in D["stalls"] if x["id"] == "25"); f = math.radians(s25["face"])
         here = ll(s25["u"] + math.sin(f) * 12, s25["v"] + math.cos(f) * 12)
 
-        # ---------- 1. camera view with a slow GPS: only a rough fix from the phone network, then nothing
-        pg.goto(B + "s/25/"); pg.wait_for_selector('[data-act="ar"]')
-        pg.evaluate("([a, b]) => { window.__geo.quick = { lat: a + 0.004, lon: b - 0.006, acc: 1500 }; }", list(here))
-        pg.click('[data-act="ar"]'); pg.wait_for_selector(".viewer")
-        pg.evaluate("() => setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', {alpha: 20, beta: 85, gamma: 0, absolute: true})), 50)")
-        time.sleep(4)
-        st = pg.evaluate("() => ({ pose: __viewer.S.pose, chip: document.querySelector('.v-gps').textContent, hint: document.querySelector('.v-hint').textContent, sheet: !document.querySelector('.v-sheet').hidden })")
-        check("rough 1.5 km fix: keeps waiting and says how rough it is (no 'you're far away')", st["pose"] == "wait" and not st["sheet"] and "1.5 km" in st["hint"], st)
-        time.sleep(10)
-        h2 = pg.evaluate("() => document.querySelector('.v-sheet h2') && document.querySelector('.v-sheet h2').textContent")
-        check("after 12 s with no good fix: 'Still finding you' with help", h2 == "Still finding you" and "Location Services" not in "" , h2)
+        Q = "() => ({ pose: __viewer.S.pose, admin: __viewer.admin, chip: document.querySelector('.v-gps').textContent, hint: document.querySelector('.v-hint').textContent, sheet: !document.querySelector('.v-sheet').hidden, h2: (document.querySelector('.v-sheet:not([hidden]) h2')||{}).textContent, manual: !!document.querySelector('.v-sheet:not([hidden]) [data-s=manual]'), line: !document.querySelector('[data-act=line]').hidden, spot: !document.querySelector('[data-act=spot]').hidden, weak: !document.querySelector('.v-weak').hidden })"
+        def setfix(acc): pg.evaluate("([a, b, c]) => { window.__geo.fix = { lat: a, lon: b, acc: c }; }", [*here, acc])
+        def go_ar():
+            pg.goto(B + "s/25/"); pg.wait_for_selector('[data-act="ar"]')
+            pg.evaluate("([a, b]) => { window.__geo.quick = { lat: a + 0.004, lon: b - 0.006, acc: 1500 }; }", list(here))
+            pg.click('[data-act="ar"]'); pg.wait_for_selector(".viewer")
+            pg.evaluate("() => setInterval(() => window.dispatchEvent(new DeviceOrientationEvent('deviceorientationabsolute', {alpha: 20, beta: 85, gamma: 0, absolute: true})), 50)")
+        def coach_off():
+            if pg.query_selector('.v-sheet:not([hidden]) [data-s="go"]'): pg.click('[data-s="go"]'); time.sleep(0.3)
+
+        # ---------- 1. stallholder: rough GPS, stalls locked in place, nothing placed until GPS is within 10 m
+        go_ar(); time.sleep(4)
+        st = pg.evaluate(Q)
+        check("stallholder, rough fix: waits and says 'Please stand still in the open for GPS to connect'", st["pose"] == "wait" and not st["sheet"] and "Please stand still in the open for GPS to connect" in st["hint"] and "1.5 km" in st["chip"], st)
+        check("stallholder can't move the stalls: no Line it up or Fix my spot", not st["admin"] and not st["line"] and not st["spot"], st)
+        time.sleep(10); st = pg.evaluate(Q)
+        check("after 12 s: 'Waiting for GPS' sheet without Tap where I am", st["h2"] == "Waiting for GPS" and not st["manual"], st)
         pg.screenshot(path=f"{OUT}/g_help.png")
+        pg.click('[data-s="wait"]'); setfix(15); time.sleep(3.5); st = pg.evaluate(Q)
+        check("15 m fix on site: still waiting, stalls not placed", st["pose"] == "wait", st)
+        setfix(6); time.sleep(3); coach_off(); st = pg.evaluate(Q)
+        check("6 m fix: stalls placed, no warning", st["pose"] == "real" and st["chip"] == "GPS ±6 m" and not st["weak"], st)
+        setfix(18); time.sleep(2.5); st = pg.evaluate(Q)
+        check("GPS slips to 18 m: 'Please stand still...' banner shows", st["weak"] and st["chip"] == "GPS ±18 m", st)
+        pg.screenshot(path=f"{OUT}/g_weak.png")
+        setfix(5); time.sleep(2.5); st = pg.evaluate(Q)
+        check("back to 5 m: banner goes", not st["weak"], st)
+        mini_ok = pg.evaluate("() => { document.querySelector('.v-mini').click(); return document.querySelector('.v-sheet').hidden; }")
+        check("stallholder: tapping the mini map doesn't open Fix my spot", mini_ok)
+
+        # ---------- 2. admin phone: the fine-tune tools are there
+        pg.evaluate("localStorage.setItem('admin', '1')"); go_ar(); time.sleep(13.5); st = pg.evaluate(Q)
+        check("admin: Line it up and Fix my spot show, help sheet has Tap where I am", st["admin"] and st["line"] and st["spot"] and st["manual"], st)
         pg.click('[data-s="manual"]'); pg.wait_for_selector(".v-spot"); time.sleep(0.8)
         idx = pg.evaluate("window.__maps.length - 1")
         tap_site(".v-spot", s25["u"] + math.sin(f) * 10, s25["v"] + math.cos(f) * 10, idx)
         pg.screenshot(path=f"{OUT}/g_byhand.png")
-        pg.click('[data-s="done"]'); time.sleep(0.6)
-        if pg.query_selector('.v-sheet:not([hidden]) [data-s="go"]'): pg.click('[data-s="go"]'); time.sleep(0.3)
+        pg.click('[data-s="done"]'); time.sleep(0.6); coach_off()
         st = pg.evaluate("() => ({ pose: __viewer.S.pose, chip: document.querySelector('.v-gps').textContent, dist: document.querySelector('.v-dist').textContent })")
-        check("'Tap where I am' places you by hand and shows the way", st["pose"] == "manual" and st["chip"] == "Set by hand" and st["dist"].endswith(" m"), st)
-        pg.evaluate("([a, b]) => { window.__geo.fix = { lat: a, lon: b, acc: 4 }; }", list(here)); time.sleep(3)
+        check("admin: 'Tap where I am' places you by hand and shows the way", st["pose"] == "manual" and st["chip"] == "Set by hand" and st["dist"].endswith(" m"), st)
+        setfix(4); time.sleep(3)
         st = pg.evaluate("() => ({ pose: __viewer.S.pose, chip: document.querySelector('.v-gps').textContent })")
-        check("when a good GPS fix arrives it takes over from the hand-placed spot", st["pose"] == "real" and st["chip"] == "GPS ±4 m", st)
-        pg.screenshot(path=f"{OUT}/g_gpsfound.png")
+        check("admin: a 4 m GPS fix takes over from the hand-placed spot", st["pose"] == "real" and st["chip"] == "GPS ±4 m", st)
 
-        # ---------- 2. the full-screen site survey
+        # ---------- 3. organiser switch, then the full-screen site survey
         pg.goto(B + "#organiser"); pg.wait_for_selector('[data-act="survey"]'); pg.evaluate("window.__surveySeconds = 2; window.__geo.fix = null; window.__geo.quick = null")
+        t0 = pg.inner_text("#adm"); pg.click("#adm"); time.sleep(0.5); t1 = pg.inner_text("#adm")
+        check("organiser page: admin switch turns off", t0 == "Turn admin tools off" and t1 == "Turn admin tools on" and pg.evaluate("localStorage.getItem('admin')") is None, (t0, t1))
         pg.click('[data-act="survey"]'); pg.wait_for_selector(".survey"); time.sleep(1)
-        check("survey opens full screen with a waiting prompt", "Finding you" in pg.inner_text(".sv-step") and pg.is_disabled(".sv-rec"))
+        check("survey opens full screen with a waiting prompt", "Please stand still in the open for GPS to connect" in pg.inner_text(".sv-step") and pg.is_disabled(".sv-rec"))
         pegs = {p["id"]: p for p in D["site"]["pegs"]}
         idx = pg.evaluate("window.__maps.length - 1")
         for k, pid in enumerate(("B0", "J0", "D1")):

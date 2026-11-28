@@ -171,12 +171,12 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
   // ---------- the screen
   function step(text) { $('.sv-step').textContent = text; }
   function update() {
-    const R = model.geoCfg.radius || 400, d = onSiteDist(), a = gps.est ? gps.acc : null, n = pts.length;
-    const far = d != null && d - a > R, sharp = a != null && a <= 25, onSite = d != null && d <= R && sharp;
+    const R = model.geoCfg.radius || 400, d = onSiteDist(), a = gps.est ? gps.acc : null, ra = gps.raw ? gps.raw.acc : null, n = pts.length;
+    const far = d != null && d - a > R, sharp = ra != null && ra <= 10, onSite = d != null && d <= R && sharp;
     if (rec) step('Recording. Keep the phone still and stay right on the spot.');
-    else if (!gps.est) step(gps.error ? $('.sv-step').textContent : 'Finding you. Stand in the open for a moment.');
+    else if (!gps.est) step(gps.error ? $('.sv-step').textContent : 'Please stand still in the open for GPS to connect.');
     else if (far) step(`You're about ${fmtDist(d)} from ${model.market.venue}. Go there to record points. You can still look around the map.`);
-    else if (!sharp) step(`Finding you. GPS is only accurate to about ${fmtDist(a)} so far. Stand in the open for a moment.`);
+    else if (!sharp) step(`Please stand still in the open for GPS to connect. It's within about ${fmtDist(ra)} so far and needs to be within 10 m.`);
     else if (sel) step('Stand right on that spot, hold the phone still, then tap Record.');
     else if (n === 0) step('Point 1 of 3. Walk to a white dot (a painted line end or corner) and tap it on the map.');
     else if (n === 1) step('Point 2 of 3. Pick a dot well away from the first, ideally across the market.');
@@ -192,7 +192,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     const btn = $('.sv-rec');
     btn.hidden = !!rec; $('.sv-prog').hidden = !rec;
     btn.disabled = !sel || !gps.raw || !onSite;
-    btn.textContent = far ? `Go to ${model.market.venue} to record` : gps.est && !sharp ? 'Waiting for a sharper GPS fix' : `Record point ${n + 1}`;
+    btn.textContent = far ? `Go to ${model.market.venue} to record` : gps.est && !sharp ? 'Waiting for GPS to connect' : `Record point ${n + 1}`;
 
     $('.sv-pts').innerHTML = pts.map((p, i) => `<li class="sv-pt"><span class="n">${i + 1}</span><span><b>${esc(p.label)}</b><small>${p.n} readings, about ±${p.acc} m</small></span>
       <button type="button" class="sv-rm" data-i="${i}" aria-label="Remove point ${i + 1}">${icon('x', 20)}</button></li>`).join('');

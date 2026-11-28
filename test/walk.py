@@ -24,7 +24,7 @@ try:
         cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []}); pg.wait_for_timeout(200)
         p1 = pg.evaluate("() => [__walk.S.e, __walk.S.n, __walk.S.yaw]")
         moved = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
-        check("thumb stick walks you forward", 1.5 < moved < 7, round(moved, 2))
+        check("thumb stick walks you forward", 1.5 < moved < 9, round(moved, 2))
         y0 = pg.evaluate("() => __walk.S.yaw")
         cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": 250, "y": 300}]})
         for k in range(1, 8): cdp.send("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": 250 + k * 10, "y": 300}]}); time.sleep(0.02)

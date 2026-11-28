@@ -168,7 +168,7 @@ export function openWalk(model, hooks = {}) {
     const len = Math.hypot(sx, sy);
     if (len > 0.04) {                                     // up to 3.2 m/s at full stick, a brisk walk
       const k = Math.min(1, len) / len, mx = sx * k, my = sy * k, y = S.yaw * DEG;
-      const v = S.air ? 12 : 3.2;                         // fly faster from above
+      const v = S.air ? 15.6 : 4.2;                       // m/s at full stick; fly faster from above
       S.e = clamp(S.e + (Math.sin(y) * my + Math.cos(y) * mx) * v * dt, lim.e0, lim.e1);
       S.n = clamp(S.n + (Math.cos(y) * my - Math.sin(y) * mx) * v * dt, lim.n0, lim.n1);
     }

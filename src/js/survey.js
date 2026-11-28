@@ -4,6 +4,7 @@ import { MapView } from './plan.js';
 import { GpsTrack, Orientation, store } from './sensors.js';
 import { solveSurvey, buildModel, esc, norm360 } from './model.js';
 import { icon, openSheet, closeSheet, copyText, toast, locationHelp } from './ui.js';
+import { hasKey, publishGeo } from './publish.js';
 
 const KEY = 'survey';
 const secs = () => window.__surveySeconds || 15;
@@ -55,7 +56,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
 
   // ---------- state, kept on this phone so a reload doesn't lose points
   const saved = store.get(KEY);
-  let pts = saved && Array.isArray(saved.pts) ? saved.pts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.u)) : [];
+  let pts = saved && Array.isArray(saved.pts) ? saved.pts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.u) && p.t && Date.now() - p.t < 12 * 3600e3) : [];
   let sel = null, rec = null, here = null, heading = null, framed = false, wake = null, closed = false;
   const save = () => store.set(KEY, { pts, t: Date.now() });
 
@@ -214,19 +215,34 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     const turn = Math.abs(((r.bearing - (model.geoCfg.bearing || 0) + 540) % 360) - 180);
     const numbers = `"lat": ${r.lat}, "lon": ${r.lon}, "bearing": ${r.bearing}, "surveyed": true`;
     const link = `${rootUrl}?geo=${r.lat},${r.lon},${r.bearing}`;
+    const canPub = hasKey() && !!store.get('admin'), poor = r.quality === 'poor';
     openSheet('Survey result', `
       <div class="sv-score" data-q="${r.quality}"><b>${r.rms.toFixed(1)} m</b><span>${fitWords(r)}</span></div>
       <p>Using this moves the stalls ${sum / model.stalls.length < 1 ? 'less than 1 m' : `about ${Math.round(sum / model.stalls.length)} m`} on average (${most < 1 ? 'under 1' : Math.round(most)} m at most) and turns them ${turn.toFixed(1)}°.</p>
-      <button class="btn btn-primary btn-big btn-full" type="button" data-r="use">Use it on this phone</button>
+      ${canPub ? `<button class="btn btn-primary btn-big btn-full" type="button" data-r="pub"${poor ? ' disabled' : ''}>${poor ? 'Add another point before publishing' : 'Publish for everyone'}</button>
+      <button class="btn btn-full" type="button" data-r="use">Use it on this phone only</button>`
+    : '<button class="btn btn-primary btn-big btn-full" type="button" data-r="use">Use it on this phone</button>'}
       <div class="actions">
         ${navigator.share ? '<button class="btn" type="button" data-r="share">' + icon('share') + '<span>Share result</span></button>' : ''}
         <button class="btn" type="button" data-r="copy">Copy the numbers</button>
         <button class="btn" type="button" data-r="link">Copy surveyed link</button>
         <button class="btn" type="button" data-r="more">Add another point</button>
       </div>
-      <p class="fine">To make it the default for everyone, send the numbers to whoever looks after Stall Finder.</p>
+      <p class="fine">${canPub ? 'Publishing updates the live app for everyone in about a minute.' : 'To publish it for everyone from this phone, set up publishing in Organiser tools (admin tools on). Or send the numbers to whoever looks after Stall Finder.'}</p>
       <p class="mono">${esc(numbers)}</p>`, (sh) => {
       sh.querySelector('[data-r="use"]').onclick = () => { closeSheet(); close(); onUse && onUse(r); };
+      const pb = sh.querySelector('[data-r="pub"]');
+      if (pb) pb.onclick = async () => {
+        if (!pb.dataset.armed) {
+          pb.dataset.armed = '1'; pb.textContent = 'Tap again to publish for everyone';
+          setTimeout(() => { if (pb.isConnected && pb.dataset.armed === '1') { delete pb.dataset.armed; pb.textContent = 'Publish for everyone'; } }, 5000);
+          return;
+        }
+        if (pb.dataset.armed !== '1') return;
+        pb.dataset.armed = '2'; pb.disabled = true; pb.textContent = 'Publishing…';
+        try { const res = await publishGeo(r, pts.length); closeSheet(); close(); onUse && onUse(r, res); }
+        catch (e) { pb.disabled = false; delete pb.dataset.armed; pb.textContent = 'Publish for everyone'; toast(e.message, 9000); }
+      };
       sh.querySelector('[data-r="copy"]').onclick = () => copyText(numbers, 'Numbers copied');
       sh.querySelector('[data-r="link"]').onclick = () => copyText(link, 'Surveyed link copied');
       sh.querySelector('[data-r="more"]').onclick = closeSheet;

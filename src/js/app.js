@@ -2,6 +2,7 @@ import { buildModel, stallTitle, sizeText, nextMarket, dayWord, formatDate, esc,
 import { MapView, drawPlan, fitView, loadPhoto } from './plan.js';
 import { grabPermissions, GpsTrack, store } from './sensors.js';
 import { openSurvey, closeSurvey } from './survey.js';
+import { hasKey, saveKey, forgetKey, KEY_URL } from './publish.js';
 import { rootUrl, makeShareCard, canvasFile, nativeShare, qrCanvas, shareText } from './share.js';
 import { icon, toast, copyText, initUI, setShare, openShare, calendarFile, saveFile, directionsUrl, locationHelp } from './ui.js';
 
@@ -51,7 +52,12 @@ function applyGeo() {
   const near = (o) => o && Math.abs(o.lat - data.geo.lat) < 0.02 && Math.abs(o.lon - data.geo.lon) < 0.02 && Number.isFinite(o.bearing);
   const m = (params.get('geo') || '').match(/^(-?\d+\.\d+),(-?\d+\.\d+),(-?\d+(?:\.\d+)?)$/);
   let ov = m ? { lat: +m[1], lon: +m[2], bearing: +m[3] } : null;
-  if (near(ov)) store.set('geo', ov, true); else ov = store.get('geo') || store.get('geo', true);
+  if (near(ov)) store.set('geo', ov, true);
+  else {
+    const mine = store.get('geo');                                    // a published survey only bridges the minute until the live app catches up
+    if (mine && mine.pub && Date.now() - (mine.t || 0) > 2 * 3600e3) store.del('geo');
+    ov = store.get('geo') || store.get('geo', true);
+  }
   if (!near(ov)) ov = null;
   geoParam = ov ? `${ov.lat},${ov.lon},${ov.bearing}` : null;
   model = buildModel(data, ov ? { ...ov, surveyed: true } : null);
@@ -402,9 +408,9 @@ function organiserView() {
     </section>
     <section class="sv-card">
       <h2>Site survey</h2>
-      <p>Do this once on site so the camera view sits right on the painted lines. It takes about five minutes.</p>
-      <ol class="steps"><li>Stand on a painted line end and tap it on the map.</li><li>Hold still while it records for 15 seconds.</li><li>Do that at three ends, spread across the market.</li></ol>
-      <button class="btn btn-primary btn-big btn-full" type="button" data-act="survey">${icon('locate')}<span>${svN ? 'Carry on with the survey' : 'Start the site survey'}</span></button>
+      <p>Do this each week once the lines are painted, so the camera view sits right on them. It takes about five minutes.</p>
+      <ol class="steps"><li>Stand on a painted line end and tap it on the map.</li><li>Hold still while it records for 15 seconds.</li><li>Do that at three ends, spread across the market.</li><li>${store.get('admin') && hasKey() ? 'Tap Publish for everyone.' : 'Use it on this phone, or send the numbers to whoever looks after Stall Finder.'}</li></ol>
+      <button class="btn btn-primary btn-big btn-full" type="button" data-act="survey">${icon('locate')}<span>${svN ? 'Carry on with today\'s survey' : 'Start this week\'s survey'}</span></button>
       ${svN ? `<p class="fine">${svN} point${svN > 1 ? 's' : ''} saved on this phone so far.</p>` : ''}
     </section>
     <section>
@@ -418,6 +424,20 @@ function organiserView() {
       <p>${store.get('admin') ? 'On. The camera view on this phone shows Fix my spot, Line it up and Tap where I am.' : 'Off. Stallholders get a camera view where the stalls stay put. Turn this on to fine-tune it with Fix my spot, Line it up and Tap where I am.'}</p>
       <button class="btn${store.get('admin') ? '' : ' btn-primary'}" type="button" id="adm">${store.get('admin') ? 'Turn admin tools off' : 'Turn admin tools on'}</button>
     </section>
+    ${store.get('admin') ? `<section id="pub">
+      <h2>Publish from this phone</h2>
+      ${hasKey() ? `<p>Set up. Survey results can be published for everyone with one tap.</p>
+      <button class="btn" type="button" id="key-del">Remove the GitHub key</button>`
+    : `<p>One-time setup so this phone can publish survey results for everyone.</p>
+      <ol class="steps"><li>Open <a href="${KEY_URL}" target="_blank" rel="noopener">GitHub's new key page</a> and sign in.</li>
+      <li>Name it Stall Finder and pick the longest expiry.</li>
+      <li>Under Repository access, pick Only select repositories, then inverloch-market.</li>
+      <li>Under Permissions, set Contents to Read and write.</li>
+      <li>Tap Generate token, copy it and paste it here.</li></ol>
+      <div class="form2 one"><div><label class="field" for="key-in">GitHub key</label><input id="key-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…"></div></div>
+      <button class="btn btn-primary btn-full key-save" type="button" id="key-save">Save the key</button>
+      <p class="fine">The key stays on this phone only and can only change this app.</p>`}
+    </section>` : ''}
     ${footer(false, true)}
   </main>`;
 
@@ -447,6 +467,18 @@ function organiserView() {
     setTimeout(() => { if (clr.isConnected) { delete clr.dataset.armed; clr.textContent = 'Forget the survey saved on this phone'; clr.classList.remove('btn-danger'); } }, 5000);
   };
 
+  const ks = app.querySelector('#key-save');
+  if (ks) ks.onclick = async () => {
+    ks.disabled = true; ks.textContent = 'Checking the key…';
+    try { await saveKey(app.querySelector('#key-in').value); toast('Publishing is set up on this phone'); route(); }
+    catch (e) { toast(e.message, 9000); ks.disabled = false; ks.textContent = 'Save the key'; }
+  };
+  const kd = app.querySelector('#key-del');
+  if (kd) kd.onclick = () => {
+    if (kd.dataset.armed) { forgetKey(); toast('GitHub key removed from this phone'); route(); return; }
+    kd.dataset.armed = '1'; kd.textContent = 'Tap again to remove the key'; kd.classList.add('btn-danger');
+    setTimeout(() => { if (kd.isConnected) { delete kd.dataset.armed; kd.textContent = 'Remove the GitHub key'; kd.classList.remove('btn-danger'); } }, 5000);
+  };
   app.querySelector('#adm').addEventListener('click', () => {
     const on = !store.get('admin');
     if (on) store.set('admin', 1); else store.del('admin');
@@ -456,7 +488,11 @@ function organiserView() {
     const D = window.DeviceOrientationEvent;                        // iPhones only allow the compass from inside a tap
     const motion = D && typeof D.requestPermission === 'function' ? D.requestPermission().catch(() => 'denied') : null;
     openSurvey(model, { rootUrl: root, motion,
-      onUse(r) { store.set('geo', { lat: r.lat, lon: r.lon, bearing: r.bearing }); applyGeo(); toast('Survey saved on this phone. The camera view now uses it.'); route(); },
+      onUse(r, pub) {
+        store.set('geo', { lat: r.lat, lon: r.lon, bearing: r.bearing, ...(pub ? { pub: pub.version || 'same', t: Date.now() } : {}) }); applyGeo();
+        toast(!pub ? 'Survey saved on this phone. The camera view now uses it.' : pub.same ? 'Already published. Nothing needed changing.' : `Published. Version ${pub.version} goes live for everyone in about a minute.`, pub ? 9000 : 4000);
+        route();
+      },
       onClose() { if (history.state && history.state.survey) history.back(); if (location.hash === '#organiser') route(); } });
     try { history.pushState({ survey: 1 }, ''); } catch (e) { /* fine without it */ }
   });

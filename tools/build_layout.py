@@ -79,10 +79,10 @@ def clean_map(img):
 PW = 2560; small = clean_map(im.resize((PW, round(H * PW / W)), Image.LANCZOS))
 small.save(f"{ROOT}/src/img/sitemap.jpg", quality=84, optimize=True, progressive=True)
 old = json.load(open(f"{ROOT}/src/data/market.json"))
-# Where the map sits on the ground: Ash's on-site GPS survey, 28 Nov 2026 (the satellite match it
-# replaced was -38.6352567, 145.7301349, bearing 344.0). lat/lon are for map pixel (600K, 200K).
-geo = old["geo"]; geo.update(anchorU=round(600 * K * MPP, 2), anchorV=round((H - 200 * K) * MPP, 2),
-                              lat=-38.63525, lon=145.7301227, bearing=344.6, surveyed=True)
+# Where the map sits on the ground comes from the weekly site survey, which the organiser publishes
+# from the phone straight into market.json, so keep lat, lon and bearing from the existing file.
+# lat/lon are for map pixel (600K, 200K).
+geo = old["geo"]; geo.update(anchorU=round(600 * K * MPP, 2), anchorV=round((H - 200 * K) * MPP, 2))
 data = {"schema": 1, "market": old["market"], "geo": geo,   # market details (dates, contact, venue) are kept from the existing file
         "site": {"bounds": [0, 0, round(W * MPP, 2), round(H * MPP, 2)], "photo": {"src": "img/sitemap.jpg", "w": small.width, "h": small.height},
                  "landmarks": [{"id": "shell", "label": "Sound Shell", "u": round(shell[0], 2), "v": round(shell[1], 2)}], "pegs": pegs},

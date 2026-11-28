@@ -124,23 +124,23 @@ export function neighbourhoodBounds(s, pad = 6) {
 
 // Best-fit lat/lon/bearing from surveyed points: [{u, v, e, n}] with e/n measured against the current anchor.
 export function solveSurvey(model, pts) {
-  const n = pts.length;
-  const mu = pts.reduce((a, p) => a + p.u, 0) / n, mv = pts.reduce((a, p) => a + p.v, 0) / n;
-  const me = pts.reduce((a, p) => a + p.e, 0) / n, mn = pts.reduce((a, p) => a + p.n, 0) / n;
+  const n = pts.length, wt = (p) => (p.w > 0 ? p.w : 1), W = pts.reduce((a, p) => a + wt(p), 0);   // steadier points count for more
+  const mu = pts.reduce((a, p) => a + p.u * wt(p), 0) / W, mv = pts.reduce((a, p) => a + p.v * wt(p), 0) / W;
+  const me = pts.reduce((a, p) => a + p.e * wt(p), 0) / W, mn = pts.reduce((a, p) => a + p.n * wt(p), 0) / W;
   let sc = 0, ss = 0, dp = 0, dq = 0;
   for (const p of pts) {
-    const u = p.u - mu, v = p.v - mv, e = p.e - me, nn = p.n - mn;
-    sc += e * u + nn * v; ss += e * v - nn * u;
-    dp += Math.hypot(u, v); dq += Math.hypot(e, nn);
+    const u = p.u - mu, v = p.v - mv, e = p.e - me, nn = p.n - mn, k = wt(p);
+    sc += k * (e * u + nn * v); ss += k * (e * v - nn * u);
+    dp += k * Math.hypot(u, v); dq += k * Math.hypot(e, nn);
   }
   const B = Math.atan2(ss, sc), c = Math.cos(B), s = Math.sin(B);
   const g = model.geoCfg;
   const au = g.anchorU - mu, av = g.anchorV - mv;
   const [lat, lon] = model.geo.toLL(me + au * c + av * s, mn - au * s + av * c);
-  let err = 0;
+  let err = 0; const res = [];
   for (const p of pts) {
-    const u = p.u - mu, v = p.v - mv;
-    err += Math.hypot(u * c + v * s - (p.e - me), -u * s + v * c - (p.n - mn)) ** 2;
+    const u = p.u - mu, v = p.v - mv, d = Math.hypot(u * c + v * s - (p.e - me), -u * s + v * c - (p.n - mn));
+    res.push(d); err += d * d;
   }
-  return { lat: +lat.toFixed(7), lon: +lon.toFixed(7), bearing: +norm360(B / DEG).toFixed(1) % 360, rms: Math.sqrt(err / n), scale: dp ? dq / dp : 1 };
+  return { lat: +lat.toFixed(7), lon: +lon.toFixed(7), bearing: +norm360(B / DEG).toFixed(1) % 360, rms: Math.sqrt(err / n), scale: dp ? dq / dp : 1, res };
 }

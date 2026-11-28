@@ -75,6 +75,11 @@ export function drawPlan(ctx, model, view, o = {}) {
       ctx.fillStyle = '#fff'; ctx.fillText(lm.label, X(lm.u), Y(lm.v));
     }
   }
+  if (o.link) {
+    const [a, b] = o.link; ctx.save(); ctx.lineCap = 'round';
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(16,32,26,.55)'; ctx.beginPath(); ctx.moveTo(X(a.u), Y(a.v)); ctx.lineTo(X(b.u), Y(b.v)); ctx.stroke();
+    ctx.setLineDash([9, 8]); ctx.lineWidth = 3; ctx.strokeStyle = C.marker; ctx.stroke(); ctx.restore();
+  }
   for (const p of o.pins || []) {
     ctx.beginPath(); ctx.arc(X(p.u), Y(p.v), p.r || 7, 0, 7); ctx.fillStyle = p.fill || '#fff'; ctx.fill();
     ctx.lineWidth = 2.5; ctx.strokeStyle = p.stroke || C.ink; ctx.stroke();

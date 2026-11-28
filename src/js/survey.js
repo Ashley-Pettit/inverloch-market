@@ -24,10 +24,10 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
         <div class="v-title sv-title">${icon('locate', 18)}<span>Site survey</span></div>
         <div class="v-gps" data-q="ok">GPS…</div>
       </div>
-      <div class="sv-step" role="status"></div>
       <button class="sv-me" type="button" data-sv="me" aria-label="Show where I am">${icon('locate', 22)}</button>
     </div>
     <div class="sv-panel">
+      <div class="sv-step" role="status"></div>
       <div class="sv-sel"></div>
       <button class="btn btn-primary sv-rec" type="button" data-sv="rec" disabled>Record this point</button>
       <div class="sv-prog" hidden>
@@ -71,9 +71,10 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
   function paint() {
     const pins = [];
     for (const p of pegs) if (!pts.some((q) => q.peg === p.id)) pins.push({ u: p.u, v: p.v, r: 11, fill: '#fff', stroke: '#14201a' });
-    pts.forEach((q, i) => pins.push({ u: q.u, v: q.v, r: 15, fill: '#0b6b88', stroke: '#fff', ink: '#fff', text: String(i + 1) }));
+    const r = fit();
+    pts.forEach((q, i) => pins.push({ u: q.u, v: q.v, r: 15, fill: r && r.bad === i ? '#b3261e' : '#0b6b88', stroke: '#fff', ink: '#fff', text: String(i + 1) }));
     if (sel) pins.push({ u: sel.u, v: sel.v, r: 17, fill: '#ffd21f', stroke: '#14201a' });
-    map.set({ pins, labels: true, user: here ? { ...here, heading } : null });
+    map.set({ pins, labels: true, user: here ? { ...here, heading } : null, link: sel && here ? [here, sel] : null });
   }
 
   // ---------- GPS
@@ -119,6 +120,9 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     for (const p of pegs) { const d = Math.hypot(p.u - u, p.v - v); if (d < bd) { bd = d; best = p; } }
     sel = best ? { u: best.u, v: best.v, label: best.label, peg: best.id } : { u, v, label: 'Your own spot', peg: null };
     if (navigator.vibrate) navigator.vibrate(15);
+    if (here && Math.hypot(here.u - sel.u, here.v - sel.v) > 6) {
+      const pad = 6; map.fit({ u0: Math.min(here.u, sel.u) - pad, v0: Math.min(here.v, sel.v) - pad, u1: Math.max(here.u, sel.u) + pad, v1: Math.max(here.v, sel.v) + pad }, 24, true);
+    }
     paint(); update();
   };
 
@@ -155,8 +159,14 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
   // ---------- the fit
   function fit() {
     if (pts.length < 2) return null;
-    const P = pts.map((p) => { const [e, n] = model.geo.toEN(p.lat, p.lon); return { u: p.u, v: p.v, e, n }; });
+    const P = pts.map((p) => { const [e, n] = model.geo.toEN(p.lat, p.lon); return { u: p.u, v: p.v, e, n, w: (p.n || 1) / Math.max(p.acc || 5, 2) ** 2 }; });
     const r = solveSurvey(model, P);
+    // with 4 or more points, one that sits well away from the rest is probably the wrong dot or a bad reading
+    r.bad = -1;
+    if (pts.length >= 4) {
+      const sorted = [...r.res].sort((a, b) => a - b), mid = sorted[Math.floor(sorted.length / 2)], worst = Math.max(...r.res);
+      if (worst > 3 && worst > 2 * mid) r.bad = r.res.indexOf(worst);
+    }
     let spread = 0;
     for (const a of pts) for (const b of pts) spread = Math.max(spread, Math.hypot(a.u - b.u, a.v - b.v));
     const scaleOff = Math.abs(r.scale - 1);
@@ -166,18 +176,21 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
   }
   function fitWords(r) {
     const why = r.spread < 20 ? ' Your points are close together, so pick one further away.' : r.scaleOff > 0.1 ? ' The distances don\'t match the map, so check each dot was the right one.' : '';
-    return `${r.quality === 'good' ? 'Good fit' : r.quality === 'ok' ? 'OK fit' : 'Not a good fit yet'}: ${r.rms.toFixed(1)} m across ${pts.length} points.${why}`;
+    const odd = r.bad >= 0 ? ` Point ${r.bad + 1} is ${r.res[r.bad].toFixed(1)} m out. Remove it to tighten the fit.` : '';
+    return `${r.quality === 'good' ? 'Good fit' : r.quality === 'ok' ? 'OK fit' : 'Not a good fit yet'}: ${r.rms.toFixed(1)} m across ${pts.length} points.${why}${odd}`;
   }
 
   // ---------- the screen
   function step(text) { $('.sv-step').textContent = text; }
   function update() {
     const R = model.geoCfg.radius || 400, d = onSiteDist(), a = gps.est ? gps.acc : null, ra = gps.raw ? gps.raw.acc : null, n = pts.length;
+    const NEAR = 10, dSel = sel && here ? Math.hypot(here.u - sel.u, here.v - sel.v) : null;
     const far = d != null && d - a > R, sharp = ra != null && ra <= 10, onSite = d != null && d <= R && sharp;
     if (rec) step('Recording. Keep the phone still and stay right on the spot.');
     else if (!gps.est) step(gps.error ? $('.sv-step').textContent : 'Please stand still in the open for GPS to connect.');
     else if (far) step(`You're about ${fmtDist(d)} from ${model.market.venue}. Go there to record points. You can still look around the map.`);
     else if (!sharp) step(`Please stand still in the open for GPS to connect. It's within about ${fmtDist(ra)} so far and needs to be within 10 m.`);
+    else if (sel && dSel != null && dSel > NEAR) step('Walk to the yellow dot, following the dashed line. The blue dot is you.');
     else if (sel) step('Stand right on that spot, hold the phone still, then tap Record.');
     else if (n === 0) step('Point 1 of 3. Walk to a white dot (a painted line end or corner) and tap it on the map.');
     else if (n === 1) step('Point 2 of 3. Pick a dot well away from the first, ideally across the market.');
@@ -186,19 +199,26 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
 
     const selBox = $('.sv-sel');
     if (sel) {
-      const dd = here ? Math.hypot(here.u - sel.u, here.v - sel.v) : null;
-      selBox.innerHTML = `<b>${esc(sel.label)}</b><span class="${dd != null && dd > 15 ? 'warn' : ''}">${dd == null ? 'Waiting for GPS' : dd > 15 ? `About ${Math.round(dd)} m from you. Walk to it first.` : `About ${Math.round(dd)} m from you`}</span>`;
+      let way = '';
+      if (dSel != null && dSel > NEAR && heading != null) {
+        const rel = ((Math.atan2(sel.u - here.u, sel.v - here.v) / Math.PI * 180 - heading) % 360 + 540) % 360 - 180;
+        way = Math.abs(rel) <= 30 ? ', straight ahead' : Math.abs(rel) >= 140 ? ', behind you' : rel > 0 ? ', on your right' : ', on your left';
+      }
+      selBox.innerHTML = `<b>${esc(sel.label)}</b><span class="${dSel != null && dSel > NEAR ? 'warn' : ''}">${dSel == null ? 'Waiting for GPS' : dSel > NEAR ? `About ${Math.round(dSel)} m away${way}` : dSel < 3 ? "You're on it" : `GPS says about ${Math.round(dSel)} m. Stand right on the dot.`}</span>`;
     } else selBox.innerHTML = `<b>${n ? `Tap the next dot you'll stand on` : `Tap the dot you're standing on`}</b><span>Pinch or use + and − to zoom</span>`;
 
     const btn = $('.sv-rec');
     btn.hidden = !!rec; $('.sv-prog').hidden = !rec;
-    btn.disabled = !sel || !gps.raw || !onSite;
-    btn.textContent = far ? `Go to ${model.market.venue} to record` : gps.est && !sharp ? 'Waiting for GPS to connect' : `Record point ${n + 1}`;
+    const away = dSel != null && dSel > NEAR;
+    btn.disabled = !sel || !gps.raw || !onSite || away;
+    btn.textContent = far ? `Go to ${model.market.venue} to record` : gps.est && !sharp ? 'Waiting for GPS to connect' : away ? 'Walk to the yellow dot first' : !sel ? 'Tap a dot on the map' : `Record point ${n + 1}`;
 
-    $('.sv-pts').innerHTML = pts.map((p, i) => `<li class="sv-pt"><span class="n">${i + 1}</span><span><b>${esc(p.label)}</b><small>${p.n} readings, about ±${p.acc} m</small></span>
+    const r = fit(), off = (i) => (r && n >= 3 ? `, ${r.res[i] < 0.95 ? 'fits within 1 m' : `${r.res[i].toFixed(1)} m out`}` : '');
+    $('.sv-pts').innerHTML = pts.map((p, i) => `<li class="sv-pt${r && r.bad === i ? ' bad' : ''}"><span class="n">${i + 1}</span><span><b>${esc(p.label)}</b><small>${p.n} readings, about ±${p.acc} m${off(i)}</small></span>
       <button type="button" class="sv-rm" data-i="${i}" aria-label="Remove point ${i + 1}">${icon('x', 20)}</button></li>`).join('');
-    const r = fit(), fb = $('.sv-fit');
-    fb.hidden = !r; if (r) { fb.textContent = fitWords(r); fb.dataset.q = r.quality; }
+    const fb = $('.sv-fit');
+    fb.hidden = !r;
+    if (r) { fb.innerHTML = `${esc(fitWords(r))}${r.bad >= 0 ? `<button class="btn sv-drop" type="button" data-i="${r.bad}">Remove point ${r.bad + 1}</button>` : ''}`; fb.dataset.q = r.quality; }
     $('.sv-actions').hidden = n === 0;
     $('[data-sv="result"]').hidden = n < 2;
   }
@@ -254,6 +274,8 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
   // ---------- buttons
   let armed = null;
   el.addEventListener('click', (e) => {
+    const drop = e.target.closest('.sv-drop');
+    if (drop) { const i = +drop.dataset.i; pts.splice(i, 1); save(); paint(); update(); toast(`Point ${i + 1} removed`); return; }
     const rm = e.target.closest('.sv-rm');
     if (rm) {
       const i = +rm.dataset.i;

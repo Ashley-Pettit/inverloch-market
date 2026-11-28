@@ -387,6 +387,12 @@ function organiserView() {
   app.innerHTML = `<main class="page">
     <nav class="crumb"><a href="#find">All sites</a></nav>
     <header class="mast"><p class="mast-market">${esc(model.market.short)}</p><h1>Organiser tools</h1></header>
+    ${store.get('admin') ? `<section class="sv-card">
+      <h2>Mark out the lines</h2>
+      <p>A camera view for painting: it shows every row line, the tick at each site boundary, the pegs and the site numbers on the grass.</p>
+      <button class="btn btn-primary btn-big btn-full" type="button" data-act="paint">${icon('camera')}<span>Open the line marking camera</span></button>
+      <p class="fine">Phone GPS is good to a metre or so straight after you fix your spot at a peg, then drifts. Check against the pegs as you go.</p>
+    </section>` : ''}
     <section>
       <h2>Send a stallholder their site</h2>
       <p>Pick the site and type the stall's name. Their link opens straight to that site, with their name on it.</p>
@@ -424,12 +430,6 @@ function organiserView() {
       <p>${store.get('admin') ? 'On. The camera view on this phone shows Fix my spot, Line it up and Tap where I am.' : 'Off. Stallholders get a camera view where the stalls stay put. Turn this on to fine-tune it with Fix my spot, Line it up and Tap where I am.'}</p>
       <button class="btn${store.get('admin') ? '' : ' btn-primary'}" type="button" id="adm">${store.get('admin') ? 'Turn admin tools off' : 'Turn admin tools on'}</button>
     </section>
-    ${store.get('admin') ? `<section class="sv-card">
-      <h2>Mark out the lines</h2>
-      <p>A camera view for painting: it shows every row line, the tick at each site boundary, the pegs and the site numbers on the grass.</p>
-      <button class="btn btn-primary btn-big btn-full" type="button" data-act="paint">${icon('camera')}<span>Open the line marking camera</span></button>
-      <p class="fine">Phone GPS is good to a metre or so straight after you fix your spot at a peg, then drifts. Check against the pegs as you go.</p>
-    </section>` : ''}
     ${store.get('admin') ? `<section id="pub">
       <h2>Publish from this phone</h2>
       ${hasKey() ? `<p>Set up. Survey results can be published for everyone with one tap.</p>

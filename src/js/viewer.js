@@ -367,7 +367,42 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   // ---------- dragging: look around (3D), line up (AR)
   const ptrs = new Map(); let axis = null, travelled = 0;
   let lastMove = 0;
-  drag.addEventListener('pointerdown', (e) => { drag.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); axis = null; travelled = 0; S.orbit.auto = false; S.orbit.vy = S.orbit.vp = 0; lastMove = performance.now(); });
+  // ---------- pivot for Line it up: tap the ground to pick the spot the lines turn around
+  const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3();
+  const pegEN = (model.site.pegs || []).map((p) => model.toEN(p.u, p.v));
+  let pivotMesh = null;
+  function setPivot(x, y) {
+    const r = el.getBoundingClientRect();
+    camera.updateMatrixWorld();
+    ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
+    if (!ray.ray.intersectPlane(ground, hitV) || hitV.distanceTo(camera.position) > 60) { say('Tap on the ground to set the pivot.', 3000); return; }
+    let q = [hitV.x, -hitV.z], bd = 1.5, snap = null;                     // snap to a line end or corner if you tapped near one
+    for (const c of [...fronts.flatMap(([a, b]) => [a, b]), ...pegEN]) { const d = Math.hypot(c[0] - q[0], c[1] - q[1]); if (d < bd) { bd = d; snap = c; } }
+    if (snap) q = [...snap];
+    S.pivot = q;
+    if (!pivotMesh) {
+      const g = new THREE.RingGeometry(0.28, 0.42, 32); g.rotateX(-Math.PI / 2);
+      pivotMesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xffd21f, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
+      pivotMesh.renderOrder = 5;
+    }
+    pivotMesh.position.set(q[0], 0.06, -q[1]); if (world && pivotMesh.parent !== world.scene) world.scene.add(pivotMesh);
+    pivotMesh.visible = true;
+    if (navigator.vibrate) navigator.vibrate(15);
+    const hint = sheet.querySelector('.v-pivot'); if (hint) hint.textContent = snap ? 'Pinned to a line end. Drag sideways to turn.' : 'Pinned. Drag sideways to turn.';
+  }
+  function clearPivot() { S.pivot = null; if (pivotMesh) pivotMesh.visible = false; }
+  // turn the lines by dd degrees: around the pivot if there is one (it stays put), otherwise around you
+  function turnBy(dd) {
+    if (S.pivot && S.base) {
+      const C = [S.base[0] + S.cal.off[0], S.base[1] + S.cal.off[1]], Q = S.pivot, r = -dd * DEG;
+      const vx = Q[0] - C[0], vy = Q[1] - C[1];
+      const nx = vx * Math.cos(r) - vy * Math.sin(r), ny = vx * Math.sin(r) + vy * Math.cos(r);
+      S.cal.off[0] += Q[0] - nx - C[0]; S.cal.off[1] += Q[1] - ny - C[1]; S.placed = false;
+    }
+    S.cal.trim += dd;
+  }
+  let downAt = 0, downXY = [0, 0];
+  drag.addEventListener('pointerdown', (e) => { downAt = performance.now(); downXY = [e.clientX, e.clientY]; drag.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); axis = null; travelled = 0; S.orbit.auto = false; S.orbit.vy = S.orbit.vp = 0; lastMove = performance.now(); });
   drag.addEventListener('pointermove', (e) => {
     const prev = ptrs.get(e.pointerId); if (!prev) return;
     const dx = e.clientX - prev[0], dy = e.clientY - prev[1];
@@ -382,14 +417,16 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     } else if (S.lining) {
       travelled += Math.abs(dx) + Math.abs(dy);
       if (!axis && travelled > 10) axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
-      if (axis === 'x') S.cal.trim -= dx * hfov() / el.clientWidth;
+      if (axis === 'x') turnBy(-dx * hfov() / el.clientWidth);
       if (axis === 'y') { const h = S.heading * DEG; S.cal.off[0] += Math.sin(h) * dy * 0.03; S.cal.off[1] += Math.cos(h) * dy * 0.03; }
     } else if (!ori.kind) {
       S.look.yaw -= dx * hfov() / el.clientWidth; S.look.pitch = clamp(S.look.pitch + dy * 0.12, -80, 80);
     }
     ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   });
-  const lift = (e) => { ptrs.delete(e.pointerId); if (performance.now() - lastMove > 70 || ptrs.size) S.orbit.vy = S.orbit.vp = 0; if (S.lining && S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true); };
+  const lift = (e) => {
+    ptrs.delete(e.pointerId);
+    if (S.lining && !ptrs.size && travelled < 8 && performance.now() - downAt < 450 && e.type === 'pointerup') setPivot(downXY[0], downXY[1]); if (performance.now() - lastMove > 70 || ptrs.size) S.orbit.vy = S.orbit.vp = 0; if (S.lining && S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true); };
   drag.addEventListener('pointerup', lift); drag.addEventListener('pointercancel', lift);
   drag.addEventListener('wheel', (e) => { if (S.mode === '3d') { e.preventDefault(); S.orbit.auto = false; S.orbit.dist = clamp(S.orbit.dist * Math.exp(e.deltaY * 0.0012), 5, 70); } }, { passive: false });
 
@@ -397,10 +434,11 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   function openLine() {
     S.lining = true; el.classList.add('lining');
     sheet.innerHTML = `<h2>Line it up</h2>
-      <p>Drag sideways to swing the stalls. Drag up or down to slide them away or closer. Stop when the lines sit on the painted lines.</p>
+      <p>Tap where the pink and painted lines meet to pin that spot. Drag sideways to turn around it, or up and down to slide.</p>
+      <p class="v-pivot">${S.pivot ? 'Pinned. Drag sideways to turn.' : 'Not pinned yet, so the lines turn around you.'}</p>
       <div class="v-row"><button class="btn" type="button" data-s="reset">Start over</button><button class="btn btn-primary" type="button" data-s="done">Keep this</button></div>`;
     sheet.hidden = false; sheet.classList.add('low');
-    sheet.querySelector('[data-s="reset"]').onclick = () => { S.cal = { trim: 0, off: [0, 0] }; S.placed = false; store.del(calKey, true); };
+    sheet.querySelector('[data-s="reset"]').onclick = () => { S.cal = { trim: 0, off: [0, 0] }; S.placed = false; store.del(calKey, true); clearPivot(); sheet.querySelector('.v-pivot').textContent = 'Not pinned yet, so the lines turn around you.'; };
     sheet.querySelector('[data-s="done"]').onclick = closeSheet;
   }
   function openSpot() {
@@ -430,6 +468,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     done.onclick = () => { closeSheet(); if (S.pose === 'manual' && !store.get(tipsKey)) coach(); };
   }
   function closeSheet() {
+    if (S.lining) clearPivot();
     sheet.hidden = true; sheet.className = 'v-sheet'; S.lining = false; el.classList.remove('lining');
     if (spotMap) { spotMap.destroy(); spotMap = null; }
   }
@@ -470,6 +509,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   startAR(perms || grabPermissions());
   raf = requestAnimationFrame(frame);
   $('.v-close').focus({ preventScroll: true });
-  window.__viewer = { S, admin, get examples() { return examples; }, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
+  window.__viewer = { S, admin, setPivot, turnBy, get examples() { return examples; }, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
   return { close };
 }

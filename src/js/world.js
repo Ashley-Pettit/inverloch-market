@@ -36,6 +36,13 @@ export function createWorld(model, target, mode, opts = {}) {
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5a4a, 1.2));
   const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(40, 80, 30); scene.add(sun);
+  if (opts.shadows) {                                  // the 3D walk: a low afternoon sun with soft shadows over the whole park
+    const [ce, cn] = model.centreEN;
+    sun.intensity = 1.5; sun.color.set(0xfff1dc); sun.position.set(ce - 55, 75, -cn - 35); sun.target.position.set(ce, 0, -cn); scene.add(sun.target);
+    sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 10, far: 260 });
+    sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
+  }
   const ar = mode === 'ar';
   const P = (u, v, y = 0) => { const [e, n] = model.toEN(u, v); return new THREE.Vector3(e, y, -n); };
   const disposables = [];
@@ -100,6 +107,7 @@ export function createWorld(model, target, mode, opts = {}) {
     const inst = (geo, mat, count) => { const m = new THREE.InstancedMesh(geo, mat, count); ex.add(m); return m; };
     const roof = inst(roofG, lam(0xffffff, 1), n), val = inst(valG, lam(BRAND, 1), n);
     const legs = inst(boxG, lam(0xdfe4e0, 1), n * 4), table = inst(boxG, lam(0xf4f1e6, 1), n), goods = inst(boxG, lam(0xffffff, 1), n * 3);
+    if (opts.shadows) for (const m of [roof, val, legs, table, goods]) { m.castShadow = true; m.receiveShadow = true; }
     // one picture holds every sign: "SITE nn" for the front and the counter, "nn" for the other sides
     const CW = 256, CH = 48, PER = 8, rows = Math.ceil((n * 2) / PER);
     const atlas = keep(canvasTex(CW * PER, CH * rows, (g) => {
@@ -272,13 +280,17 @@ export function createWorld(model, target, mode, opts = {}) {
     const g = keep(new THREE.BufferGeometry());
     g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 0, 2, 3].flatMap((i) => [c[i].x, 0, c[i].z]), 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));
-    scene.add(new THREE.Mesh(g, keep(new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }))));
-    const big = new THREE.Mesh(keep(new THREE.PlaneGeometry(900, 900)), keep(new THREE.MeshBasicMaterial({ color: 0x356f43 })));
+    const gm = new THREE.Mesh(g, keep(opts.shadows ? new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide }) : new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })));
+    gm.receiveShadow = !!opts.shadows; scene.add(gm);
+    if (opts.shadows) g.computeVertexNormals();
+    const big = new THREE.Mesh(keep(new THREE.PlaneGeometry(900, 900)), keep(opts.shadows ? new THREE.MeshLambertMaterial({ color: 0x5b7f48 }) : new THREE.MeshBasicMaterial({ color: 0x356f43 })));
+    big.receiveShadow = !!opts.shadows;
     big.rotation.x = -Math.PI / 2; big.position.y = -0.05; scene.add(big);
     scene.userData.paintGround = paint;
   }
 
   const dir = new THREE.Vector3(), p = new THREE.Vector3(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3(0, 0, 0);
+  let labelRange = ar ? 45 : 400;
   function update(t, cam) {
     if (ex.visible) {
       for (const r of exRecs) {
@@ -296,7 +308,7 @@ export function createWorld(model, target, mode, opts = {}) {
     for (const sp of labels) {
       const dist = sp.position.distanceTo(cam.position), h = clamp(dist * 0.036, 0.42, 3.2) * sp.userData.k;
       sp.scale.set(h * sp.userData.aspect, h, 1);
-      sp.visible = dist < (ar ? 45 : 400);
+      sp.visible = dist < labelRange;
     }
     if (!target) return;
     const dist = tCentre.distanceTo(cam.position);
@@ -323,7 +335,7 @@ export function createWorld(model, target, mode, opts = {}) {
     }
   }
   return {
-    scene, update, setExamples, P, tCentre, tFront,
+    scene, update, setExamples, P, tCentre, tFront, setLabelRange(r) { labelRange = r; },
     dispose() { disposables.forEach((x) => x.dispose && x.dispose()); labels.concat(yourLabel || []).forEach((s) => { s.material.map.dispose(); s.material.dispose(); }); },
   };
 }

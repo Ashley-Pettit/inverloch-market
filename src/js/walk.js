@@ -5,6 +5,7 @@ import { THREE, createWorld } from './world.js';
 import { MapView, loadPhoto } from './plan.js';
 import { DEG, clamp, esc, norm360 } from './model.js';
 import { store } from './sensors.js';
+import { addScenery } from './scenery.js';
 
 const EYE = 1.65;
 
@@ -24,6 +25,7 @@ export function openWalk(model, hooks = {}) {
     <button class="v-mini w-mini" type="button" aria-label="Map of the market. Tap it to jump there."><canvas></canvas></button>
     <div class="v-bar">
       <button class="v-btn" type="button" data-act="go">Go to a site</button>
+      <button class="v-btn" type="button" data-act="air">View from above</button>
       <button class="v-btn" type="button" data-act="ex"></button>
     </div>
     <div class="v-sheet" hidden></div>`;
@@ -34,16 +36,33 @@ export function openWalk(model, hooks = {}) {
 
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   const camera = new THREE.PerspectiveCamera(62, 1, 0.1, 900);
-  const world = createWorld(model, null, '3d', {});
-  world.scene.background = new THREE.Color(0xcfe6ee);
+  const world = createWorld(model, null, '3d', { shadows: true });
+  const mine = [], keep = (x) => { mine.push(x); return x; };
+  addScenery(world.scene, model, keep);
+  // a soft sky: pale blue overhead fading to haze at the horizon
+  const sky = document.createElement('canvas'); sky.width = 4; sky.height = 256;
+  { const g = sky.getContext('2d'), l = g.createLinearGradient(0, 0, 0, 256); l.addColorStop(0, '#7fb0de'); l.addColorStop(0.55, '#bcd8ec'); l.addColorStop(1, '#e4eef2'); g.fillStyle = l; g.fillRect(0, 0, 4, 256); }
+  const skyTex = keep(new THREE.CanvasTexture(sky)); skyTex.colorSpace = THREE.SRGBColorSpace;
+  world.scene.background = skyTex;
+  world.scene.fog = new THREE.Fog(0xdde9ef, 110, 330);
   loadPhoto(model).then((p) => { if (p && world.scene.userData.paintGround) world.scene.userData.paintGround(p); });
 
   // where you can walk: the site map plus a margin
   const box = [[model.bounds.u0, model.bounds.v0], [model.bounds.u1, model.bounds.v0], [model.bounds.u1, model.bounds.v1], [model.bounds.u0, model.bounds.v1]].map(([u, v]) => model.toEN(u, v));
   const lim = { e0: Math.min(...box.map((b) => b[0])) - 25, e1: Math.max(...box.map((b) => b[0])) + 25, n0: Math.min(...box.map((b) => b[1])) - 25, n1: Math.max(...box.map((b) => b[1])) + 25 };
 
-  const S = { e: model.centreEN[0], n: model.centreEN[1], yaw: norm360(model.geoCfg.bearing || 0), pitch: -6, move: [0, 0], keys: new Set(), closed: false };
+  // start on the gravel path between the rows, looking along the long row towards the Soundshell
+  const kk = (model.bounds.u1 - model.bounds.u0) / 2048, start = model.toEN(model.bounds.u0 + 768 * kk, model.bounds.v1 - 425 * kk);
+  const look = model.byId.get('50') ? model.toEN(model.byId.get('50').u, model.byId.get('50').v) : model.centreEN;
+  const S = { e: start[0], n: start[1], yaw: norm360(Math.atan2(look[0] - start[0], look[1] - start[1]) / DEG), pitch: -6, move: [0, 0], keys: new Set(), closed: false, air: false, h: EYE };
+  function setAir(on) {
+    S.air = on; S.pitch = on ? -52 : -6;
+    const b = $('[data-act="air"]'); b.textContent = on ? 'Back to the ground' : 'View from above'; b.setAttribute('aria-pressed', String(on));
+    if (on) { const y = S.yaw * DEG; S.e -= Math.sin(y) * 22; S.n -= Math.cos(y) * 22; }   // step back so what you were looking at stays in view
+  }
   const ex0 = store.get('walkExamples');
   let examples = ex0 == null ? true : !!ex0;
   function showExamples(on) {
@@ -59,7 +78,7 @@ export function openWalk(model, hooks = {}) {
 
   function goTo(st) {
     const [e, n] = model.toEN(st.front[0] + st.f[0] * 9, st.front[1] + st.f[1] * 9);
-    S.e = e; S.n = n; S.yaw = norm360(st.bearing + 180); S.pitch = -5;
+    S.e = e; S.n = n; S.yaw = norm360(st.bearing + 180); if (S.air) setAir(false); S.pitch = -5;
   }
 
   function resize() {
@@ -130,6 +149,7 @@ export function openWalk(model, hooks = {}) {
   el.querySelector('.v-bar').addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     if (b.dataset.act === 'go') openGo();
+    if (b.dataset.act === 'air') setAir(!S.air);
     if (b.dataset.act === 'ex') { showExamples(!examples); store.set('walkExamples', examples); }
   });
 
@@ -148,11 +168,14 @@ export function openWalk(model, hooks = {}) {
     const len = Math.hypot(sx, sy);
     if (len > 0.04) {                                     // up to 3.2 m/s at full stick, a brisk walk
       const k = Math.min(1, len) / len, mx = sx * k, my = sy * k, y = S.yaw * DEG;
-      S.e = clamp(S.e + (Math.sin(y) * my + Math.cos(y) * mx) * 3.2 * dt, lim.e0, lim.e1);
-      S.n = clamp(S.n + (Math.cos(y) * my - Math.sin(y) * mx) * 3.2 * dt, lim.n0, lim.n1);
+      const v = S.air ? 12 : 3.2;                         // fly faster from above
+      S.e = clamp(S.e + (Math.sin(y) * my + Math.cos(y) * mx) * v * dt, lim.e0, lim.e1);
+      S.n = clamp(S.n + (Math.cos(y) * my - Math.sin(y) * mx) * v * dt, lim.n0, lim.n1);
     }
-    camera.position.set(S.e, EYE, -S.n);
+    S.h += ((S.air ? 34 : EYE) - S.h) * (1 - Math.exp(-dt / 0.45));
+    camera.position.set(S.e, S.h, -S.n);
     camera.rotation.set(S.pitch * DEG, -S.yaw * DEG, 0, 'YXZ');
+    world.setLabelRange(S.h > 10 ? 400 : 40);          // on the ground, only nearby numbers, so the far ones don't pile up
     world.update(now / 1000, camera);
     renderer.render(world.scene, camera);
     if (now - miniT > 200) {
@@ -167,7 +190,7 @@ export function openWalk(model, hooks = {}) {
     if (S.closed) return; S.closed = true;
     cancelAnimationFrame(raf); window.removeEventListener('resize', resize);
     window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku);
-    miniMap.destroy(); world.dispose(); renderer.dispose();
+    miniMap.destroy(); world.dispose(); mine.forEach((x) => x.dispose && x.dispose()); renderer.dispose();
     el.remove(); document.documentElement.classList.remove('viewer-open');
     delete window.__walk;
     hooks.onClose && hooks.onClose();

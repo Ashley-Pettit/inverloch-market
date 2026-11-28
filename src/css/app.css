@@ -207,6 +207,7 @@ a.nbt:active { background: var(--line); }
 .w-stick .w-l { left: 8px; top: 50%; transform: translateY(-50%); }
 .w-stick .w-r { right: 8px; top: 50%; transform: translateY(-50%); }
 .walk-btn { margin-top: 12px; }
+.walk .v-bar .v-btn { font-size: 14px; line-height: 1.2; }
 .w-stick i { position: absolute; left: 50%; top: 50%; width: 50px; height: 50px; margin: -25px 0 0 -25px; border-radius: 50%; background: rgba(255, 255, 255, 0.9); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25); }
 .walk .v-sheet .pick-row { display: flex; gap: 10px; }
 .v-mini.static { cursor: default; pointer-events: none; }

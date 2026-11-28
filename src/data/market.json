@@ -95,11 +95,11 @@
   ]
  },
  "geo": {
-  "lat": -38.63525,
-  "lon": 145.7301227,
+  "lat": -38.6352694,
+  "lon": 145.7301124,
   "anchorU": 69.28,
   "anchorV": 29.88,
-  "bearing": 344.6,
+  "bearing": 344.7,
   "declination": 12.0,
   "radius": 400,
   "surveyed": true

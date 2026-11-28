@@ -30,6 +30,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     <div class="v-bar">
       <button class="v-btn" type="button" data-act="line">Line it up</button>
       <button class="v-btn" type="button" data-act="spot">Fix my spot</button>
+      <button class="v-btn" type="button" data-act="ex" aria-pressed="true"></button>
     </div>
     <div class="v-sheet" hidden></div>`;
   document.body.appendChild(el);
@@ -51,7 +52,12 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   const admin = !!store.get('admin');                     // only organisers can nudge the stalls around
   const GOOD = 10;                                        // metres: GPS has to be at least this good to place the stalls
   const weak = $('.v-weak');
-  el.classList.toggle('nobar', !admin);
+  const exSaved = store.get('examples');
+  let examples = exSaved == null ? !hooks.visitor : !!exSaved;      // pretend stalls on the other sites
+  function showExamples(on) {
+    examples = on; if (world && world.setExamples) world.setExamples(on);
+    const b = $('[data-act="ex"]'); b.textContent = on ? 'Hide example stalls' : 'Show example stalls'; b.setAttribute('aria-pressed', String(on));
+  }
   if (!admin) { mini.setAttribute('aria-label', 'Map of where you are'); mini.tabIndex = -1; mini.classList.add('static'); }
   const S = {
     mode: null, pose: 'wait', t0: performance.now(), heading: 0, raw: 0, yawFix: null, practiceRot: 0, practice: null,
@@ -91,7 +97,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   function setMode(m) {
     S.mode = m; el.dataset.mode = m;
     if (world) world.dispose();
-    world = createWorld(model, stall, m, { visitor: !!hooks.visitor });
+    world = createWorld(model, stall, m, { visitor: !!hooks.visitor }); showExamples(examples);
     if (m === '3d' && !S.told3d) { S.told3d = true; say('Drag to look around. Pinch to zoom.', 5000); }
     if (m === '3d') loadPhoto(model).then((p) => { if (p && world && world.scene.userData.paintGround) world.scene.userData.paintGround(p); });
     $('[data-act="line"]').hidden = $('[data-act="spot"]').hidden = m !== 'ar' || !admin;
@@ -207,6 +213,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     sheet.innerHTML = `<h2>How this works</h2>
       <ol class="v-tips"><li>Hold your phone up and look around. ${hooks.visitor ? 'The stall you want' : 'Your site'} is the gold one.</li>
       <li>Follow the arrow and the distance at the bottom.</li>
+      <li>The other stalls are only examples. Tap <b>Hide example stalls</b> to see just the lines.</li>
       <li>${admin ? 'Stalls sitting off the painted lines? Tap Fix my spot, then Line it up.' : 'The numbers painted on the grass are always the final word.'}</li></ol>
       <div class="v-row one"><button class="btn btn-primary" type="button" data-s="go">Start looking</button></div>`;
     sheet.hidden = false;
@@ -385,6 +392,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     const act = e.target.closest('[data-act]'); if (!act) return;
     if (act.dataset.act === 'line') openLine();
     if (act.dataset.act === 'spot') openSpot();
+    if (act.dataset.act === 'ex') { showExamples(!examples); store.set('examples', examples); }
   });
   mini.addEventListener('click', () => { if (admin) openSpot(); });
   function close() {
@@ -416,6 +424,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   startAR(perms || grabPermissions());
   raf = requestAnimationFrame(frame);
   $('.v-close').focus({ preventScroll: true });
-  window.__viewer = { S, admin, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
+  window.__viewer = { S, admin, get examples() { return examples; }, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
   return { close };
 }

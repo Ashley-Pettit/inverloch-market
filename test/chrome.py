@@ -61,8 +61,8 @@ try:
         ctx.set_offline(True)
         pg.goto(B + "s/23/"); pg.wait_for_selector(".hero", timeout=10000); pg.wait_for_timeout(1200)
         check("offline: a stall page still opens with its map", pg.inner_text("h1") == "Site 23" and pg.evaluate("window.__maps.length > 0 && !!window.__maps[0].photo"))
-        pg.click('[data-act="3d"]'); pg.wait_for_selector(".viewer", timeout=10000); pg.wait_for_timeout(1500)
-        check("offline: the 3D view still opens", pg.evaluate("!!window.__viewer && window.__viewer.S.mode === '3d'"))
+        pg.click('[data-act="ar"]'); pg.wait_for_selector(".viewer", timeout=10000); pg.wait_for_timeout(1500)
+        check("offline: the camera view still opens", pg.evaluate("!!window.__viewer && window.__viewer.S.mode === 'ar'"))
         ctx.set_offline(False)
         br.close()
 finally:

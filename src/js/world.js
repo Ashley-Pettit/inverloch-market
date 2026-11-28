@@ -1,4 +1,4 @@
-// The 3D scene: stall footprints on the ground, pop-up gazebo mock-ups, labels,
+// The 3D scene: stall footprints on the ground, example stalls (switchable), labels,
 // and the gold beacon over your own site. World axes: x east, y up, z south.
 import * as THREE from '../vendor/three.module.min.js';
 import { DEG, clamp } from './model.js';
@@ -89,17 +89,71 @@ export function createWorld(model, target, mode, opts = {}) {
     scene.add(roof, val, legs, table);
   }
   const nbIds = new Set(target ? Object.values(target.nb).filter(Boolean).map((s) => s.id) : []);
-  gazebos(others.filter((s) => nbIds.has(s.id)), 0xffffff, 0x0f6e8c, ar ? 0.86 : 1);
-  if (!ar) gazebos(others.filter((s) => !nbIds.has(s.id)), 0xffffff, 0x2f6b3f, 1);
 
-  // ---- number labels
+  // ---- example stalls: what a market day looks like on every other site (switchable)
+  const ex = new THREE.Group(); scene.add(ex);
+  const TYPES = [
+    { sign: 'Fruit & veg', val: 0x2f7d3a, cloth: 0xf4f1e6, goods: [0xe8742a, 0xd63b2f, 0x6aa84f, 0xf2c230] },
+    { sign: 'Bakery', val: 0x9a5b2c, cloth: 0xf6e7c8, goods: [0xb7793a, 0xd9a35b, 0x8c4f22] },
+    { sign: 'Flowers', val: 0xd6457f, cloth: 0xffffff, goods: [0xf06fa0, 0xffd23f, 0xb05fd6, 0xff8fb1] },
+    { sign: 'Local honey', val: 0xd99a12, cloth: 0xfff6dc, goods: [0xf0b21c, 0xe39b0b, 0xffc93c] },
+    { sign: 'Coffee', val: 0x3d2a20, cloth: 0xe9e2d6, goods: [0x5a3a26, 0xffffff, 0x2b1d15] },
+    { sign: 'Plants', val: 0x4f8a3c, cloth: 0xdfe8d4, goods: [0x3f8f3a, 0x6fbf4a, 0x2f6b2e, 0xc9683a] },
+    { sign: 'Eggs & cheese', val: 0x2a6fb5, cloth: 0xffffff, goods: [0xf3e2a9, 0xffd65a, 0xfff8e6] },
+    { sign: 'Crafts', val: 0x7a4fb0, cloth: 0xf4f1e6, goods: [0x3aa6a0, 0xe85d75, 0xf2c230, 0x7a4fb0] },
+  ];
+  const typeOf = (st) => { let h = 7; for (const ch of String(st.id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return TYPES[h % TYPES.length]; };
+  const signG = keep(new THREE.PlaneGeometry(1, 1));
+  const exRecs = [];                                  // per example stall: where it is and its instance slots, to hide the one you're standing in
+  (function examples(stalls) {
+    const n = stalls.length; if (!n) return;
+    const col = new THREE.Color();
+    const inst = (geo, mat, count) => { const m = new THREE.InstancedMesh(geo, mat, count); ex.add(m); return m; };
+    const roof = inst(roofG, lam(0xffffff, 1), n), val = inst(valG, lam(0xffffff, 1), n);
+    const legs = inst(boxG, lam(0xdfe4e0, 1), n * 4), table = inst(boxG, lam(0xffffff, 1), n), goods = inst(boxG, lam(0xffffff, 1), n * 4);
+    const byType = new Map();
+    stalls.forEach((st, i) => {
+      const t = typeOf(st);
+      const rec = { c: P(st.u, st.v), r: Math.hypot(st.w, st.d) / 2 + 1.2, hid: false, parts: [[roof, i], [val, i], [table, i]] };
+      for (let j = 0; j < 4; j++) rec.parts.push([legs, i * 4 + j], [goods, i * 4 + j]);
+      exRecs.push(rec);
+      place(roof, i, st, 0, EAVE + PEAK / 2, 0, st.w + 0.08, PEAK, st.d + 0.08); roof.setColorAt(i, col.setHex(i % 3 === 0 ? t.val : 0xffffff));
+      place(val, i, st, 0, EAVE - 0.14, 0, st.w + 0.08, 0.28, st.d + 0.08); val.setColorAt(i, col.setHex(t.val));
+      let k = 0;
+      for (const a of [-1, 1]) for (const b of [-1, 1]) place(legs, i * 4 + k++, st, a * (st.w / 2 - 0.06), EAVE / 2, b * (st.d / 2 - 0.06), 0.06, EAVE, 0.06);
+      const tw = Math.min(Math.max(st.w - 0.9, 1.2), 2.4);
+      place(table, i, st, 0, 0.38, st.d / 2 - 0.65, tw, 0.76, 0.7); table.setColorAt(i, col.setHex(t.cloth));
+      for (let j = 0; j < 4; j++) {
+        const gw = tw / 4 - 0.08, gh = 0.14 + ((i + j * 3) % 4) * 0.05;
+        place(goods, i * 4 + j, st, -tw / 2 + tw / 8 + j * tw / 4, 0.76 + gh / 2, st.d / 2 - 0.68, gw, gh, 0.46);
+        goods.setColorAt(i * 4 + j, col.setHex(t.goods[(i + j) % t.goods.length]));
+      }
+      if (!byType.has(t)) byType.set(t, []); byType.get(t).push([st, rec]);
+    });
+    for (const [t, list] of byType) {
+      const tex = keep(canvasTex(512, 96, (g, W, H) => {
+        g.fillStyle = '#' + t.val.toString(16).padStart(6, '0'); g.fillRect(0, 0, W, H);
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 56px ${TEXT}`; g.fillText(t.sign, W / 2, H / 2 + 3, W - 30);
+      }));
+      const sign = inst(signG, keep(new THREE.MeshBasicMaterial({ map: tex })), list.length);
+      list.forEach(([st, rec], i) => { place(sign, i, st, 0, EAVE - 0.14, st.d / 2 + 0.06, Math.min(st.w, 3) * 0.86, 0.26, 1); rec.parts.push([sign, i]); });
+    }
+    ex.children.forEach((m) => { m.userData.full = m.instanceMatrix.array.slice(); });
+  })(others);
+
+  // ---- number labels: above the roofs with the examples on, near the ground without
   const labels = [];
   for (const st of others) {
     const nb = nbIds.has(st.id);
     const sp = labelSprite(st.id, nb && st.name ? st.name : null, false);
-    sp.position.copy(P(st.u, st.v, ar && !nb ? 1.1 : EAVE + PEAK + (nb ? 0.9 : 0.6)));
+    sp.position.copy(P(st.u, st.v)); sp.userData.nb = nb;
     sp.userData.k = nb ? 1.25 : ar ? 0.62 : 1; labels.push(sp); scene.add(sp);
   }
+  function setExamples(on) {
+    ex.visible = on;
+    for (const sp of labels) sp.position.y = on ? EAVE + PEAK + (sp.userData.nb ? 0.9 : 0.6) : (sp.userData.nb ? 1.4 : 1.1);
+  }
+  setExamples(true);
 
   // ---- your site
   let arrow = null, beacon = null, yourLabel = null, guide = null, floorMat = null, fade = [];
@@ -171,6 +225,18 @@ export function createWorld(model, target, mode, opts = {}) {
 
   const dir = new THREE.Vector3(), p = new THREE.Vector3(), qq = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), zero = new THREE.Vector3(0, 0, 0);
   function update(t, cam) {
+    if (ex.visible) {
+      for (const r of exRecs) {
+        const near = Math.hypot(r.c.x - cam.position.x, r.c.z - cam.position.z) < r.r;
+        if (near === r.hid) continue;
+        r.hid = near;
+        for (const [m, i] of r.parts) {
+          const a = m.instanceMatrix.array;
+          if (near) a.fill(0, i * 16, i * 16 + 16); else a.set(m.userData.full.subarray(i * 16, i * 16 + 16), i * 16);
+          m.instanceMatrix.needsUpdate = true;
+        }
+      }
+    }
     for (const sp of labels) {
       const dist = sp.position.distanceTo(cam.position), h = clamp(dist * 0.036, 0.42, 3.2) * sp.userData.k;
       sp.scale.set(h * sp.userData.aspect, h, 1);
@@ -201,7 +267,7 @@ export function createWorld(model, target, mode, opts = {}) {
     }
   }
   return {
-    scene, update, P, tCentre, tFront,
+    scene, update, setExamples, P, tCentre, tFront,
     dispose() { disposables.forEach((x) => x.dispose && x.dispose()); labels.concat(yourLabel || []).forEach((s) => { s.material.map.dispose(); s.material.dispose(); }); },
   };
 }

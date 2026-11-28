@@ -22,7 +22,7 @@ data = json.load(open(os.path.join(OUT, "data/market.json")))
 mk, stalls, b = data["market"], data["stalls"], data["site"]["bounds"]
 
 F = lambda name, size: ImageFont.truetype(os.path.join(HERE, "tools/fonts", name + ".ttf"), size)
-TURF9, TURF7, TURF5, MARK, INK, WHITE = "#12331f", "#1f5a36", "#2f6b3f", "#ffd21f", "#10201a", "#ffffff"
+TURF9, TURF7, TURF5, MARK, INK, WHITE = "#001f5c", "#00338d", "#2f6b3f", "#f7c100", "#0f1b33", "#ffffff"   # Lions navy, Lions blue, grass, Lions gold
 photo = Image.open(os.path.join(OUT, data["site"]["photo"]["src"])).convert("RGB")
 
 def corners(s):
@@ -38,7 +38,7 @@ def plan(w, target=None):
     for s in stalls:
         pts = [xy(p) for p in corners(s)]
         if target and s["id"] == target["id"]: continue
-        d.polygon(pts, fill=(18, 51, 31, 165), outline=(255, 255, 255, 240))
+        d.polygon(pts, fill=(0, 31, 92, 170), outline=(255, 255, 255, 240))
     if target:
         pts = [xy(p) for p in corners(target)]
         d.polygon(pts, fill=(255, 210, 31, 255), outline=(16, 32, 26, 255))
@@ -50,6 +50,23 @@ def bay(d, x, y, w, h, text, lw=10):
     d.rounded_rectangle((x, y, x + w, y + h), radius=int(h * 0.16), fill=TURF7)
     f = F("Jakarta-800", int(h * (0.5 if len(text) > 2 else 0.6)))
     d.text((x + w / 2, y + h / 2), text, font=f, fill=MARK, anchor="mm")
+
+# the mark: a market gazebo (white roof, Lions gold valance) on Lions blue. App icons, previews and poster
+def icon(size, rounded=False, inset=1.0, path=None):
+    k = 4; S = size * k; im = Image.new("RGBA", (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    if rounded: d.rounded_rectangle((0, 0, S - 1, S - 1), radius=int(S * 0.22), fill=TURF7)
+    else: d.rectangle((0, 0, S, S), fill=TURF7)
+    u = S / 32 * inset; o = S / 2 - 16 * u
+    P = lambda x, y: (o + x * u, o + y * u)
+    d.polygon([P(5, 14.5), P(16, 6.5), P(27, 14.5)], fill=WHITE)                       # gazebo roof
+    d.rounded_rectangle((*P(5, 14.5), *P(27, 18.1)), radius=int(0.8 * u), fill=MARK)    # gold valance
+    w = int(2.0 * u)
+    for a_, b_ in (((7.4, 18.1), (7.4, 25.5)), ((24.6, 18.1), (24.6, 25.5)), ((4.5, 25.5), (27.5, 25.5))): d.line([P(*a_), P(*b_)], fill=WHITE, width=w)
+    for x_, y_ in ((7.4, 25.5), (24.6, 25.5), (4.5, 25.5), (27.5, 25.5)): cx, cy = P(x_, y_); d.ellipse((cx - w / 2, cy - w / 2, cx + w / 2, cy + w / 2), fill=WHITE)
+    d.rounded_rectangle((*P(11, 21), *P(21, 23.6)), radius=int(0.6 * u), fill=WHITE)   # counter
+    im = im.resize((size, size), Image.LANCZOS)
+    if path: im.save(os.path.join(OUT, path))
+    return im
 
 def zoom(w, h, target, span=34):
     """Close-up of the site map around one site: the site in gold with its number, its neighbours numbered."""
@@ -67,7 +84,7 @@ def zoom(w, h, target, span=34):
         pts = [xy(p) for p in corners(s)]
         if all(x < -50 or x > w + 50 or y < -50 or y > h + 50 for x, y in pts): continue
         me = s["id"] == target["id"]
-        d.polygon(pts, fill=(255, 210, 31, 255) if me else (18, 51, 31, 175), outline=(16, 32, 26, 255) if me else (255, 255, 255, 235))
+        d.polygon(pts, fill=(247, 193, 0, 255) if me else (0, 31, 92, 180), outline=(16, 32, 26, 255) if me else (255, 255, 255, 235))
         cx, cy = xy((s["u"], s["v"]))
         d.text((cx, cy), s["id"], font=num, fill=INK if me else WHITE, anchor="mm")
     cx, cy = xy((target["u"], target["v"])); r = max(target["w"], 3) * k * 0.95
@@ -85,10 +102,13 @@ def og(path, target=None, visitor=False):
         mw = 660; pm = plan(mw); mx, my = W - mw - 48, (H - pm.height) // 2 + 40
         im.paste(pm, (mx, my)); d.rectangle((mx - 3, my - 3, mx + mw + 2, my + pm.height + 2), outline=WHITE, width=5)
         d.text((mx, my - 20), f"{mk['venue']}, Inverloch", font=F("Jakarta-600", 30), fill=WHITE, anchor="ls")
-        bay(d, 48, 60, 300, 230, "?")
-        d.text((48, 380), "Find your", font=F("Jakarta-800", 72), fill=WHITE, anchor="ls")
-        d.text((48, 462), "stall site", font=F("Jakarta-800", 72), fill=MARK, anchor="ls")
-        d.text((48, 566), mk["short"], font=F("Jakarta-600", 32), fill=WHITE, anchor="ls")
+        m_ = icon(170, rounded=True); im.paste(m_, (48, 56), m_)
+        tw = mx - 48 - 30
+        d.text((48, 318), "Inverloch", font=F("Jakarta-800", 58), fill=WHITE, anchor="ls")
+        d.text((48, 384), "Farmers Market", font=fit_text(d, "Farmers Market", "Jakarta-800", 58, tw), fill=WHITE, anchor="ls")
+        d.text((48, 466), "Find your stall site", font=fit_text(d, "Find your stall site", "Jakarta-800", 46, tw), fill=MARK, anchor="ls")
+        d.text((48, 560), "Run by the Lions Club", font=F("Jakarta-600", 28), fill=(206, 218, 240), anchor="ls")
+        d.text((48, 596), "of Inverloch", font=F("Jakarta-600", 28), fill=(206, 218, 240), anchor="ls")
         im.save(path, quality=84, optimize=True); return
     # close-up map on the right with the whole market as a small inset
     mw, mh, mx, my = 620, 534, W - 620 - 40, 48
@@ -102,14 +122,15 @@ def og(path, target=None, visitor=False):
         d.text((48, 312), "Find us at", font=F("Jakarta-600", 44), fill=WHITE, anchor="ls")
         d.text((48, 400), f"Site {target['id']}", font=fit_text(d, f"Site {target['id']}", "Jakarta-800", 88, tw), fill=MARK, anchor="ls")
         if target.get("name"): d.text((48, 452), target["name"][:26], font=fit_text(d, target["name"][:26], "Jakarta-600", 34, tw), fill=WHITE, anchor="ls")
-        d.text((48, 520), "Tap for a map and the way", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
-        d.text((48, 554), "to the stall.", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
+        d.text((48, 520), "Tap for a map and the way", font=F("Jakarta-600", 26), fill=(206, 218, 240), anchor="ls")
+        d.text((48, 554), "to the stall.", font=F("Jakarta-600", 26), fill=(206, 218, 240), anchor="ls")
     else:
         d.text((48, 304), "Your stall site", font=fit_text(d, "Your stall site", "Jakarta-800", 52, tw), fill=WHITE, anchor="ls")
         d.text((48, 396), f"Site {target['id']}", font=fit_text(d, f"Site {target['id']}", "Jakarta-800", 88, tw), fill=MARK, anchor="ls")
-        d.text((48, 450), f"About {target['w']:.0f} by {target['d']:.0f} m. The painted", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
-        d.text((48, 484), "line is your front edge.", font=F("Jakarta-600", 26), fill=(214, 228, 218), anchor="ls")
-    d.text((48, 600), mk["short"], font=fit_text(d, mk["short"], "Jakarta-600", 28, tw), fill=WHITE, anchor="ls")
+        d.text((48, 450), f"About {target['w']:.0f} by {target['d']:.0f} m. The painted", font=F("Jakarta-600", 26), fill=(206, 218, 240), anchor="ls")
+        d.text((48, 484), "line is your front edge.", font=F("Jakarta-600", 26), fill=(206, 218, 240), anchor="ls")
+    m_ = icon(44, rounded=True); im.paste(m_, (48, 566), m_)
+    d.text((104, 600), mk["short"], font=fit_text(d, mk["short"], "Jakarta-600", 28, tw - 56), fill=WHITE, anchor="ls")
     im.save(path, quality=82, optimize=True)
 
 os.makedirs(os.path.join(OUT, "og"), exist_ok=True)
@@ -118,23 +139,6 @@ for s in stalls:
     og(os.path.join(OUT, f"og/{s['id']}.jpg"), s)                     # for the stallholder
     og(os.path.join(OUT, f"og/v{s['id']}.jpg"), s, visitor=True)      # for their customers
 
-# app icons: a painted stall bay with a gold map pin dropping into it
-def icon(size, rounded=False, inset=1.0, path=None):
-    k = 4; S = size * k; im = Image.new("RGBA", (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    if rounded: d.rounded_rectangle((0, 0, S - 1, S - 1), radius=int(S * 0.22), fill=TURF7)
-    else: d.rectangle((0, 0, S, S), fill=TURF7)
-    u = S / 32 * inset; o = S / 2 - 16 * u
-    P = lambda x, y: (o + x * u, o + y * u)
-    w = int(2.4 * u)
-    for a, b in (((9, 15), (9, 23.5)), ((9, 23.5), (23, 23.5)), ((23, 23.5), (23, 15))): d.line([P(*a), P(*b)], fill=WHITE, width=w)
-    for x, y in ((9, 15), (9, 23.5), (23, 23.5), (23, 15)): cx, cy = P(x, y); d.ellipse((cx - w / 2, cy - w / 2, cx + w / 2, cy + w / 2), fill=WHITE)
-    cx, cy = P(16, 12.7); r = 5.3 * u
-    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=MARK)
-    d.polygon([P(11.3, 14.6), P(20.7, 14.6), P(16, 21.6)], fill=MARK)
-    h = 2.0 * u; d.ellipse((cx - h, cy - h, cx + h, cy + h), fill=TURF7)
-    im = im.resize((size, size), Image.LANCZOS)
-    if path: im.save(os.path.join(OUT, path))
-    return im
 icon(180, path="img/icon-180.png").convert("RGB").save(os.path.join(OUT, "img/icon-180.png"))
 icon(192, rounded=True, path="img/icon-192.png"); icon(512, rounded=True, path="img/icon-512.png")
 icon(512, inset=0.72).convert("RGB").save(os.path.join(OUT, "img/icon-maskable-512.png"))
@@ -142,7 +146,7 @@ json.dump({
     "name": mk["short"], "short_name": "Inverloch Market",
     "description": f"Find your stall site at the {mk['short']}, {mk['venue']}: on the map and through your camera.",
     "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait",
-    "background_color": "#f2f4ef", "theme_color": "#f2f4ef", "lang": "en-AU",
+    "background_color": "#f4f6fa", "theme_color": "#00338d", "lang": "en-AU",
     "icons": [{"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
               {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
               {"src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],
@@ -194,15 +198,16 @@ if SITE:
     qr.save(os.path.join(OUT, "img/entry-qr.png"), scale=20, border=3, dark=INK)
     W, H = 1654, 2339
     po = Image.new("RGB", (W, H), TURF9); d = ImageDraw.Draw(po)
-    d.text((W / 2, 110), f"{mk['short']}, {mk['venue']}", font=F("Jakarta-600", 50), fill=(214, 228, 218), anchor="mm")
-    d.text((W / 2, 250), "Stallholders", font=F("Jakarta-800", 140), fill=WHITE, anchor="mm")
-    d.text((W / 2, 410), "Find your site", font=F("Jakarta-800", 140), fill=MARK, anchor="mm")
-    q = Image.open(os.path.join(OUT, "img/entry-qr.png")).convert("RGB").resize((840, 840), Image.NEAREST)
-    po.paste(q, ((W - 840) // 2, 520)); d.rectangle(((W - 840) // 2 - 8, 512, (W + 840) // 2 + 7, 1367), outline=WHITE, width=8)
-    d.text((W / 2, 1470), "Scan with your phone camera,", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
-    d.text((W / 2, 1552), "pick your site number, and follow the arrow.", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
-    d.text((W / 2, 1616), "No app to install. It works in your phone's browser.", font=F("Jakarta-600", 38), fill=(214, 228, 218), anchor="mm")
-    pm = plan(1180); po.paste(pm, ((W - 1180) // 2, 1690)); d.rectangle(((W - 1180) // 2 - 4, 1686, (W + 1180) // 2 + 3, 1690 + pm.height + 3), outline=WHITE, width=5)
-    d.text((W / 2, H - 80), SITE.replace("https://", "").rstrip("/"), font=F("Jakarta-600", 46), fill=WHITE, anchor="mm")
+    m_ = icon(150, rounded=True); po.paste(m_, ((W - 150) // 2, 60), m_)
+    d.text((W / 2, 280), mk["name"], font=fit_text(d, mk["name"], "Jakarta-600", 50, W - 160), fill=(206, 218, 240), anchor="mm")
+    d.text((W / 2, 410), "Stallholders", font=F("Jakarta-800", 140), fill=WHITE, anchor="mm")
+    d.text((W / 2, 560), "Find your site", font=F("Jakarta-800", 140), fill=MARK, anchor="mm")
+    q = Image.open(os.path.join(OUT, "img/entry-qr.png")).convert("RGB").resize((760, 760), Image.NEAREST)
+    po.paste(q, ((W - 760) // 2, 660)); d.rectangle(((W - 760) // 2 - 8, 652, (W + 760) // 2 + 7, 1427), outline=WHITE, width=8)
+    d.text((W / 2, 1510), "Scan with your phone camera,", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
+    d.text((W / 2, 1590), "pick your site number, and follow the arrow.", font=F("Jakarta-600", 52), fill=WHITE, anchor="mm")
+    d.text((W / 2, 1652), "No app to install. It works in your phone's browser.", font=F("Jakarta-600", 38), fill=(206, 218, 240), anchor="mm")
+    pm = plan(1180); po.paste(pm, ((W - 1180) // 2, 1710)); d.rectangle(((W - 1180) // 2 - 4, 1706, (W + 1180) // 2 + 3, 1710 + pm.height + 3), outline=WHITE, width=5)
+    d.text((W / 2, H - 56), SITE.replace("https://", "").rstrip("/"), font=F("Jakarta-600", 42), fill=WHITE, anchor="mm")
     po.save(os.path.join(OUT, "poster.png"), optimize=True)
 print(f"built {OUT}: {len(stalls)} stall pages, version {a.version}, site {SITE or '(relative)'}")

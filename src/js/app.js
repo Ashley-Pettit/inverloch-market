@@ -38,7 +38,7 @@ const footer = (visitor, onOrg) => `<footer class="foot">
   <a href="${esc(model.market.info)}" rel="noopener">Market details on the Lions Club page</a>
   ${visitor || onOrg ? '' : '<a href="#organiser">Organiser tools</a>'}
   <a href="#" data-ui="about">About this app</a>
-  <p>${esc(model.market.mapCredit || '')}. App version <span class="ver">${esc(ver())}</span></p>
+  <p>${esc(model.market.name)}, run by the Lions Club of Inverloch. ${esc(model.market.mapCredit || '')}. App version <span class="ver">${esc(ver())}</span></p>
 </footer>`;
 const orgCard = () => `<a class="org-card" href="#organiser">${icon('tools', 26)}<span><b>Organiser tools</b>
   <small>Mark out the lines, walk the market in 3D, the weekly survey, and links for stallholders</small></span>${icon('go')}</a>`;
@@ -145,8 +145,9 @@ function finderView() {
   const chip = (x) => `<a class="bay" href="#site-${esc(x.id)}" data-id="${esc(x.id)}" ${x.name ? `title="${esc(x.name)}"` : ''}>${esc(x.id)}${x.name ? `<small>${esc(x.name)}</small>` : ''}</a>`;
   app.innerHTML = `<main class="page">
     <header class="banner">
+      <p class="banner-kicker">${esc(model.market.name)}</p>
       <h1>Find your stall site</h1>
-      <p class="banner-sub">${esc(model.market.short)}, ${esc(model.market.venue)}</p>
+      <p class="banner-sub">${esc(model.market.venue)}, Inverloch. Run by the Lions Club of Inverloch.</p>
       ${when ? `<p class="chip">${esc(when)}</p>` : ''}
     </header>
     ${store.get('admin') ? orgCard() : ''}

@@ -40,7 +40,7 @@ export async function makeShareCard(model, stall, url, { who = 'visitor', name =
 
   // painted bay with the site number
   const bx = M, by = 64, bw = 300, bh = 240;
-  g.fillStyle = '#1f5a36'; g.beginPath(); if (g.roundRect) g.roundRect(bx, by, bw, bh, 40); else g.rect(bx, by, bw, bh); g.fill();
+  g.fillStyle = C.brand; g.beginPath(); if (g.roundRect) g.roundRect(bx, by, bw, bh, 40); else g.rect(bx, by, bw, bh); g.fill();
   g.fillStyle = C.marker; g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = `800 ${stall.id.length > 2 ? 120 : 160}px ${STENCIL}`; g.fillText(stall.id, bx + bw / 2, by + bh / 2 + 6);
 

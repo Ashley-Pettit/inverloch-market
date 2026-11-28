@@ -2,7 +2,7 @@
 // view, the AR mini-map, the share card and the ground of the 3D view.
 
 export const C = {
-  turf: '#2f5d33', turfDark: '#12331f', paint: '#ffffff', marker: '#ffd21f', ink: '#10201a', sea: '#0f6e8c', you: '#1976ff',
+  turf: '#2f5d33', turfDark: '#001f5c', brand: '#00338d', paint: '#ffffff', marker: '#ffd21f', ink: '#10201a', sea: '#0f6e8c', you: '#1976ff',
 };
 export const TEXT = '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export const STENCIL = TEXT;   // headline numerals use the same family at weight 800
@@ -47,8 +47,8 @@ export function drawPlan(ctx, model, view, o = {}) {
   for (const st of model.stalls) {
     if (st === target) continue;
     poly(st);
-    if (o.group) { ctx.fillStyle = o.group.has(st.id) ? C.marker : 'rgba(18,51,31,.5)'; ctx.fill(); if (o.group.has(st.id)) { ctx.lineWidth = 2.5; ctx.strokeStyle = C.marker; ctx.stroke(); } continue; }
-    ctx.fillStyle = near.has(st.id) ? 'rgba(15,110,140,.86)' : 'rgba(18,51,31,.62)'; ctx.fill();
+    if (o.group) { ctx.fillStyle = o.group.has(st.id) ? C.marker : 'rgba(0,31,92,.55)'; ctx.fill(); if (o.group.has(st.id)) { ctx.lineWidth = 2.5; ctx.strokeStyle = C.marker; ctx.stroke(); } continue; }
+    ctx.fillStyle = near.has(st.id) ? 'rgba(15,110,140,.86)' : 'rgba(0,31,92,.66)'; ctx.fill();
     ctx.lineWidth = lw; ctx.strokeStyle = 'rgba(255,255,255,.95)'; ctx.stroke();
   }
   if (target) {
@@ -77,7 +77,7 @@ export function drawPlan(ctx, model, view, o = {}) {
   }
   if (o.link) {
     const [a, b] = o.link; ctx.save(); ctx.lineCap = 'round';
-    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(16,32,26,.55)'; ctx.beginPath(); ctx.moveTo(X(a.u), Y(a.v)); ctx.lineTo(X(b.u), Y(b.v)); ctx.stroke();
+    ctx.lineWidth = 6; ctx.strokeStyle = 'rgba(15,27,51,.55)'; ctx.beginPath(); ctx.moveTo(X(a.u), Y(a.v)); ctx.lineTo(X(b.u), Y(b.v)); ctx.stroke();
     ctx.setLineDash([9, 8]); ctx.lineWidth = 3; ctx.strokeStyle = C.marker; ctx.stroke(); ctx.restore();
   }
   for (const p of o.pins || []) {

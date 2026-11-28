@@ -27,7 +27,7 @@ const ICONS = {
   plus: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/>',
 };
 export const icon = (n, w = 20) => `<svg class="ic" viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
-export const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#1f5a36"/><path d="M9 15v8.5h14V15" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/><path d="M16 21.5c3.2-3.6 5.3-6.2 5.3-8.8a5.3 5.3 0 1 0-10.6 0c0 2.6 2.1 5.2 5.3 8.8z" fill="#ffd21f"/><circle cx="16" cy="12.6" r="2" fill="#1f5a36"/></svg>';
+export const MARK = '<svg class="mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#00338d"/><path d="M5 14.5 16 6.5l11 8z" fill="#fff"/><rect x="5" y="14.5" width="22" height="3.6" rx="0.8" fill="#f7c100"/><path d="M7.4 18.1v7.4M24.6 18.1v7.4M4.5 25.5h23" stroke="#fff" stroke-width="2" stroke-linecap="round"/><rect x="11" y="21" width="10" height="2.6" rx="0.6" fill="#fff" opacity=".9"/></svg>';
 
 const ua = navigator.userAgent;
 const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

@@ -19,7 +19,7 @@ function rr(g, x, y, w, h, r) { g.beginPath(); if (g.roundRect) g.roundRect(x, y
 function labelSprite(text, sub, your) {
   const W = sub ? 512 : 192, H = sub ? 192 : 128;
   const tex = canvasTex(W, H, (g) => {
-    rr(g, 4, 4, W - 8, H - 8, 26); g.fillStyle = your ? C.marker : 'rgba(16,32,26,.88)'; g.fill();
+    rr(g, 4, 4, W - 8, H - 8, 26); g.fillStyle = your ? C.marker : 'rgba(0,31,92,.9)'; g.fill();
     g.lineWidth = 6; g.strokeStyle = your ? C.ink : '#fff'; g.stroke();
     g.fillStyle = your ? C.ink : '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
     if (sub) {
@@ -92,7 +92,7 @@ export function createWorld(model, target, mode, opts = {}) {
 
   // ---- example stalls: a market-branded gazebo on every other site, its site number on the front (switchable)
   const ex = new THREE.Group(); scene.add(ex);
-  const BRAND = 0x1f5a36, CRATE = [0xb98a57, 0xa47648, 0xc89b66];
+  const BRAND = 0x00338d, CRATE = [0xb98a57, 0xa47648, 0xc89b66];
   const exRecs = [];                                  // per example stall: where it is and its parts, to hide the one you're standing in
   (function examples(stalls) {
     const n = stalls.length; if (!n) return;
@@ -106,7 +106,7 @@ export function createWorld(model, target, mode, opts = {}) {
       g.textAlign = 'center'; g.textBaseline = 'middle';
       stalls.forEach((st, i) => [`SITE ${st.id}`, String(st.id)].forEach((txt, k) => {
         const c = i * 2 + k, x = (c % PER) * CW, y = Math.floor(c / PER) * CH;
-        g.fillStyle = '#1f5a36'; g.fillRect(x, y, CW, CH);
+        g.fillStyle = '#00338d'; g.fillRect(x, y, CW, CH);
         g.fillStyle = '#fff'; g.font = `800 ${k ? 40 : 34}px ${TEXT}`; g.fillText(txt, x + CW / 2, y + CH / 2 + 2, CW - 20);
       }));
     }));
@@ -192,7 +192,7 @@ export function createWorld(model, target, mode, opts = {}) {
     // site numbers flat on the grass, 1 m inside the site, reading the right way up from the walkway
     const CW = 128, CH = 96, PER = 16, n = model.stalls.length, rows = Math.ceil(n / PER);
     const atlas = keep(canvasTex(CW * PER, CH * rows, (g) => {
-      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 76px ${TEXT}`; g.lineWidth = 8; g.strokeStyle = 'rgba(16,32,26,.7)';
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 76px ${TEXT}`; g.lineWidth = 8; g.strokeStyle = 'rgba(15,27,51,.7)';
       model.stalls.forEach((st, i) => { const x = (i % PER) * CW + CW / 2, y = Math.floor(i / PER) * CH + CH / 2 + 4; g.fillStyle = st.est ? '#ffa000' : '#ff2fb4'; g.strokeText(st.id, x, y, CW - 8); g.fillText(st.id, x, y, CW - 8); });
     }));
     const pos = [], uvs = [];
@@ -235,7 +235,7 @@ export function createWorld(model, target, mode, opts = {}) {
     add(keep(new THREE.PlaneGeometry(1, 1)), keep(new THREE.MeshBasicMaterial({ map: signTex })), 0, EAVE - 0.14, d / 2 + 0.06, Math.min(w, 3) * 0.86, 0.26, 1);
     const frontTex = keep(canvasTex(512, 128, (g, W, H) => {
       g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 88px ${STENCIL}`;
-      g.lineWidth = 10; g.strokeStyle = 'rgba(16,32,26,.9)'; g.strokeText('FRONT', W / 2, H / 2 + 8); g.fillText('FRONT', W / 2, H / 2 + 8);
+      g.lineWidth = 10; g.strokeStyle = 'rgba(15,27,51,.9)'; g.strokeText('FRONT', W / 2, H / 2 + 8); g.fillText('FRONT', W / 2, H / 2 + 8);
     }));
     const fg = keep(new THREE.PlaneGeometry(2.2, 0.55)); fg.rotateX(-Math.PI / 2);
     add(fg, keep(new THREE.MeshBasicMaterial({ map: frontTex, transparent: true, depthWrite: false })), 0, 0.05, d / 2 + 0.55);

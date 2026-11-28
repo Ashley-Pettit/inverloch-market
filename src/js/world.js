@@ -100,15 +100,15 @@ export function createWorld(model, target, mode, opts = {}) {
     const inst = (geo, mat, count) => { const m = new THREE.InstancedMesh(geo, mat, count); ex.add(m); return m; };
     const roof = inst(roofG, lam(0xffffff, 1), n), val = inst(valG, lam(BRAND, 1), n);
     const legs = inst(boxG, lam(0xdfe4e0, 1), n * 4), table = inst(boxG, lam(0xf4f1e6, 1), n), goods = inst(boxG, lam(0xffffff, 1), n * 3);
-    // one picture holds every "SITE nn" sign; each sign is its own small mesh pointing at its cell
-    const CW = 256, CH = 48, PER = 8, rows = Math.ceil(n / PER);
+    // one picture holds every sign: "SITE nn" for the front and the counter, "nn" for the other sides
+    const CW = 256, CH = 48, PER = 8, rows = Math.ceil((n * 2) / PER);
     const atlas = keep(canvasTex(CW * PER, CH * rows, (g) => {
-      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 34px ${TEXT}`;
-      stalls.forEach((st, i) => {
-        const x = (i % PER) * CW, y = Math.floor(i / PER) * CH;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      stalls.forEach((st, i) => [`SITE ${st.id}`, String(st.id)].forEach((txt, k) => {
+        const c = i * 2 + k, x = (c % PER) * CW, y = Math.floor(c / PER) * CH;
         g.fillStyle = '#1f5a36'; g.fillRect(x, y, CW, CH);
-        g.fillStyle = '#fff'; g.fillText(`SITE ${st.id}`, x + CW / 2, y + CH / 2 + 2, CW - 20);
-      });
+        g.fillStyle = '#fff'; g.font = `800 ${k ? 40 : 34}px ${TEXT}`; g.fillText(txt, x + CW / 2, y + CH / 2 + 2, CW - 20);
+      }));
     }));
     const signMat = keep(new THREE.MeshBasicMaterial({ map: atlas }));
     stalls.forEach((st, i) => {
@@ -126,17 +126,26 @@ export function createWorld(model, target, mode, opts = {}) {
         place(goods, i * 3 + j, st, (j - 1) * tw / 3, 0.76 + 0.11, st.d / 2 - 0.68, tw / 3 - 0.1, 0.22, 0.42);
         goods.setColorAt(i * 3 + j, col.setHex(CRATE[(i + j) % 3]));
       }
-      // site number on the front and the back of the valance
-      const cx = (i % PER) / PER, cy = 1 - (Math.floor(i / PER) + 1) / rows;
-      for (const side of [1, -1]) {
-        const g = keep(new THREE.PlaneGeometry(1, 1)), uv = g.attributes.uv;
-        for (let q = 0; q < 4; q++) uv.setXY(q, cx + uv.getX(q) / PER, cy + uv.getY(q) / rows);
-        const m = new THREE.Mesh(g, signMat);
-        const th = Math.PI - st.bearing * DEG;
-        m.position.set(0, 0, side * (st.d / 2 + 0.06)).applyAxisAngle(Y, th).add(P(st.u, st.v)); m.position.y = EAVE - 0.14;
-        m.rotation.y = th + (side < 0 ? Math.PI : 0); m.scale.set(Math.min(0.26 * CW / CH, st.w * 0.9), 0.26, 1);
-        ex.add(m); rec.signs.push(m);
+      // site number on all four sides of the valance, plus the front of the counter: one mesh per stall
+      const th = Math.PI - st.bearing * DEG, o = P(st.u, st.v), hw = st.w / 2 + 0.06, hd = st.d / 2 + 0.06, vy = EAVE - 0.14;
+      const sw = Math.min(0.26 * CW / CH, st.w * 0.9), cw = Math.min(0.3 * CW / CH, tw * 0.92);
+      const faces = [                                // [centre x, y, z, right x, right z, width, height, cell]
+        [0, vy, hd, 1, 0, sw, 0.26, 0], [0, vy, -hd, -1, 0, Math.min(sw, st.w * 0.9), 0.26, 1],
+        [hw, vy, 0, 0, -1, Math.min(sw, st.d * 0.9), 0.26, 1], [-hw, vy, 0, 0, 1, Math.min(sw, st.d * 0.9), 0.26, 1],
+        [0, 0.42, st.d / 2 - 0.29, 1, 0, cw, 0.3, 0],
+      ];
+      const pos = [], uvs = [], L = new THREE.Vector3();
+      const at = (x, y, z) => { L.set(x, y, z).applyAxisAngle(Y, th).add(o); return [L.x, y, L.z]; };
+      for (const [cx, cy, cz, rx, rz, w, h, k] of faces) {
+        const c = i * 2 + k, u0 = (c % PER) / PER, v0 = 1 - (Math.floor(c / PER) + 1) / rows, u1 = u0 + 1 / PER, v1 = v0 + 1 / rows;
+        const bl = at(cx - rx * w / 2, cy - h / 2, cz - rz * w / 2), br = at(cx + rx * w / 2, cy - h / 2, cz + rz * w / 2);
+        const tr = at(cx + rx * w / 2, cy + h / 2, cz + rz * w / 2), tl = at(cx - rx * w / 2, cy + h / 2, cz - rz * w / 2);
+        pos.push(...bl, ...br, ...tr, ...bl, ...tr, ...tl);
+        uvs.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
       }
+      const sg = keep(new THREE.BufferGeometry());
+      sg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); sg.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      const sm = new THREE.Mesh(sg, signMat); ex.add(sm); rec.signs.push(sm);
     });
     ex.children.forEach((m) => { if (m.isInstancedMesh) m.userData.full = m.instanceMatrix.array.slice(); });
   })(others);

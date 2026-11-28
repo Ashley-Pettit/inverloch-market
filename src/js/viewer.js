@@ -369,7 +369,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   let lastMove = 0;
   // ---------- pivot for Line it up: tap the ground to pick the spot the lines turn around
   const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hitV = new THREE.Vector3();
-  const pegEN = (model.site.pegs || []).map((p) => model.toEN(p.u, p.v));
+  const pegEN = [...(model.site.pegs || []), ...(model.site.fixed || [])].map((p) => model.toEN(p.u, p.v));
   let pivotMesh = null;
   function setPivot(x, y) {
     const r = el.getBoundingClientRect();

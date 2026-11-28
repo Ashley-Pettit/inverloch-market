@@ -85,7 +85,8 @@ old = json.load(open(f"{ROOT}/src/data/market.json"))
 geo = old["geo"]; geo.update(anchorU=round(600 * K * MPP, 2), anchorV=round((H - 200 * K) * MPP, 2))
 data = {"schema": 1, "market": old["market"], "geo": geo,   # market details (dates, contact, venue) are kept from the existing file
         "site": {"bounds": [0, 0, round(W * MPP, 2), round(H * MPP, 2)], "photo": {"src": "img/sitemap.jpg", "w": small.width, "h": small.height},
-                 "landmarks": [{"id": "shell", "label": "Sound Shell", "u": round(shell[0], 2), "v": round(shell[1], 2)}], "pegs": pegs},
+                 "landmarks": [{"id": "shell", "label": "Sound Shell", "u": round(shell[0], 2), "v": round(shell[1], 2)}], "pegs": pegs,
+                 "fixed": old["site"].get("fixed", [])},   # permanent features for the survey (steps, picnic slab), kept as is
         "stalls": stalls}
 json.dump(data, open(f"{ROOT}/src/data/market.json", "w"), indent=1)
 print("stalls", len(stalls), "| widths:", ", ".join(f'{s["id"]}:{s["w"]}' for s in sorted(stalls, key=lambda s: s["w"]) if s["w"] > 3.3 or s["w"] < 2.8))

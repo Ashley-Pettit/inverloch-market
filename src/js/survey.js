@@ -53,6 +53,8 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     const i = +p.id.slice(1), end = i === 0 || i === maxIdx[p.id[0]], s = near(p.u, p.v);
     return { ...p, label: `${end ? 'Line end' : 'Corner'} by site ${s ? s.id : '?'}` };
   });
+  // permanent features that don't move when the lines are repainted: the best points of all
+  for (const f of model.site.fixed || []) pegs.push({ ...f, fixed: true });
 
   // ---------- state, kept on this phone so a reload doesn't lose points
   const saved = store.get(KEY);
@@ -70,7 +72,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
 
   function paint() {
     const pins = [];
-    for (const p of pegs) if (!pts.some((q) => q.peg === p.id)) pins.push({ u: p.u, v: p.v, r: 11, fill: '#fff', stroke: '#14201a' });
+    for (const p of pegs) if (!pts.some((q) => q.peg === p.id)) pins.push(p.fixed ? { u: p.u, v: p.v, r: 13, fill: '#f7c100', stroke: '#001f5c' } : { u: p.u, v: p.v, r: 11, fill: '#fff', stroke: '#14201a' });
     const r = fit();
     pts.forEach((q, i) => pins.push({ u: q.u, v: q.v, r: 15, fill: r && r.bad === i ? '#b3261e' : '#0b6b88', stroke: '#fff', ink: '#fff', text: String(i + 1) }));
     if (sel) pins.push({ u: sel.u, v: sel.v, r: 17, fill: '#ffd21f', stroke: '#14201a' });
@@ -192,7 +194,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     else if (!sharp) step(`Please stand still in the open for GPS to connect. It's within about ${fmtDist(ra)} so far and needs to be within 10 m.`);
     else if (sel && dSel != null && dSel > NEAR) step('Walk to the yellow dot, following the dashed line. The blue dot is you.');
     else if (sel) step('Stand right on that spot, hold the phone still, then tap Record.');
-    else if (n === 0) step('Point 1 of 3. Walk to a white dot (a painted line end or corner) and tap it on the map.');
+    else if (n === 0) step('Point 1 of 3. Walk to a dot and tap it on the map. Gold dots (the steps and a picnic slab) never move, so use them when you can. White dots are painted line ends.');
     else if (n === 1) step('Point 2 of 3. Pick a dot well away from the first, ideally across the market.');
     else if (n === 2) step('Point 3 of 3. One more, away from the other two, makes it much more reliable.');
     else step('That\'s enough points. Tap See result, or add more to tighten it.');

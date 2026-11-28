@@ -290,6 +290,20 @@
     "u": 16.05,
     "v": 32.92
    }
+  ],
+  "fixed": [
+   {
+    "id": "F1",
+    "u": 76.23,
+    "v": 47.41,
+    "label": "Bottom of the steps, by the right-hand post"
+   },
+   {
+    "id": "F2",
+    "u": 96.91,
+    "v": 13.94,
+    "label": "Picnic table slab by site 26, south-east corner"
+   }
   ]
  },
  "stalls": [

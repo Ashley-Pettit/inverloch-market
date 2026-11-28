@@ -1,7 +1,7 @@
 import { buildModel, stallTitle, sizeText, nextMarket, dayWord, formatDate, esc, neighbourhoodBounds, solveSurvey } from './model.js';
 import { MapView, drawPlan, fitView, loadPhoto } from './plan.js';
 import { grabPermissions, GpsTrack, store } from './sensors.js';
-import { openSurvey, closeSurvey } from './survey.js';
+import { openSurvey, closeSurvey, today } from './survey.js';
 import { hasKey, saveKey, forgetKey, KEY_URL } from './publish.js';
 import { rootUrl, makeShareCard, canvasFile, nativeShare, qrCanvas, shareText } from './share.js';
 import { icon, toast, copyText, initUI, setShare, openShare, calendarFile, saveFile, directionsUrl, locationHelp } from './ui.js';
@@ -57,6 +57,7 @@ function applyGeo() {
   else {
     const mine = store.get('geo');                                    // a published survey only bridges the minute until the live app catches up
     if (mine && mine.pub && Date.now() - (mine.t || 0) > 2 * 3600e3) store.del('geo');
+    if (mine && mine.day && mine.day !== today()) store.del('geo');   // a phone calibration lasts for the day it was done
     ov = store.get('geo') || store.get('geo', true);
   }
   if (!near(ov)) ov = null;
@@ -410,6 +411,7 @@ async function launch(stall, mode, btn, extra = {}) {
 function organiserView() {
   document.title = `Organiser tools | ${model.market.short}`;
   const g = model.geoCfg, root = rootUrl(), svN = ((store.get('survey') || {}).pts || []).length;
+  const calToday = (() => { const x = store.get('geo'); return x && x.day === today() ? x : null; })();
   app.innerHTML = `<main class="page">
     <nav class="crumb"><a href="#find">All sites</a></nav>
     <header class="mast"><p class="mast-market">${esc(model.market.short)}</p><h1>Organiser tools</h1></header>
@@ -422,6 +424,14 @@ function organiserView() {
       <h2>Walk the market in 3D</h2>
       <p>Walk between the rows with an example gazebo on every site. Good for planning and showing people the layout.</p>
       <a class="btn btn-primary btn-big btn-full" href="#walk">${icon('cube')}<span>Walk the market</span></a>
+    </section>` : ''}
+    ${store.get('admin') ? `<section class="sv-card">
+      <h2>Calibrate this phone for today</h2>
+      <p>Phone GPS drifts from day to day. Stand on three markers that never move and the camera view on this phone lines up with today's GPS. About two minutes, and it wears off at midnight.</p>
+      <ol class="steps">${(model.site.fixed || []).filter((f) => f.cal).sort((a, b) => a.cal - b.cal).map((f) => `<li>${esc(f.label)}</li>`).join('')}</ol>
+      ${calToday ? `<p class="status-line">${icon('tick')} Calibrated today, fit ${calToday.rms != null ? `${calToday.rms.toFixed(1)} m` : 'saved'}.</p>` : ''}
+      <button class="btn btn-primary btn-big btn-full" type="button" data-act="calib">${icon('locate')}<span>${calToday ? 'Calibrate again' : 'Calibrate this phone'}</span></button>
+      ${calToday ? '<button class="btn btn-full" type="button" data-act="calib-clear">Stop using today\'s calibration</button>' : ''}
     </section>` : ''}
     ${store.get('admin') ? `<section class="sv-card">
       <h2>Mark out the lines</h2>
@@ -547,6 +557,20 @@ function organiserView() {
     if (on) store.set('admin', 1); else store.del('admin');
     toast(on ? 'Admin tools on for this phone' : 'Admin tools off for this phone'); route();
   });
+  const cb = app.querySelector('[data-act="calib"]');
+  if (cb) cb.addEventListener('click', () => {
+    const D = window.DeviceOrientationEvent;
+    const motion = D && typeof D.requestPermission === 'function' ? D.requestPermission().catch(() => 'denied') : null;
+    openSurvey(model, { rootUrl: root, motion, calibrate: true,
+      onUse(r, _pub, day) {
+        store.set('geo', { lat: r.lat, lon: r.lon, bearing: r.bearing, day, rms: +r.rms.toFixed(2) }); store.del('calib');
+        applyGeo(); toast('This phone is calibrated for today. The camera views use it.', 6000); route();
+      },
+      onClose() { if (history.state && history.state.survey) history.back(); if (location.hash === '#organiser') route(); } });
+    try { history.pushState({ survey: 1 }, ''); } catch (e) { /* fine without it */ }
+  });
+  const cc = app.querySelector('[data-act="calib-clear"]');
+  if (cc) cc.onclick = () => { store.del('geo'); applyGeo(); toast('Back to the published position'); route(); };
   app.querySelector('[data-act="survey"]').addEventListener('click', () => {
     const D = window.DeviceOrientationEvent;                        // iPhones only allow the compass from inside a tap
     const motion = D && typeof D.requestPermission === 'function' ? D.requestPermission().catch(() => 'denied') : null;

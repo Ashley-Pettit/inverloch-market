@@ -6,22 +6,25 @@ import { solveSurvey, buildModel, esc, norm360 } from './model.js';
 import { icon, openSheet, closeSheet, copyText, toast, locationHelp } from './ui.js';
 import { hasKey, publishGeo } from './publish.js';
 
-const KEY = 'survey';
-const secs = () => window.__surveySeconds || 15;
+const secs = (cal) => window.__surveySeconds || (cal ? 10 : 15);
+// today's date in Melbourne, so a phone's calibration lasts for the market day only
+export const today = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Australia/Melbourne' });
 const fmtDist = (d) => (d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d < 9500 ? 1 : 0)} km`);
 let active = null;
 export const closeSurvey = () => active && active.close();
 
-export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
+// calibrate: true runs the short version for one phone on the day: the three preferred markers, in order
+export function openSurvey(model, { onUse, onClose, rootUrl, motion, calibrate = false } = {}) {
+  const cal = !!calibrate, KEY = cal ? 'calib' : 'survey', T = cal ? 'Calibrate this phone' : 'Site survey';
   if (active) return active;
   const el = document.createElement('div');
-  el.className = 'survey'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Site survey');
+  el.className = 'survey'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', T);
   el.innerHTML = `
     <div class="sv-mapbox">
       <canvas class="sv-map" aria-label="Site map. Tap the dot you are standing on."></canvas>
       <div class="sv-top">
         <button class="v-btn" type="button" data-sv="close">Close</button>
-        <div class="v-title sv-title">${icon('locate', 18)}<span>Site survey</span></div>
+        <div class="v-title sv-title">${icon('locate', 18)}<span>${T}</span></div>
         <div class="v-gps" data-q="ok">GPS…</div>
       </div>
       <button class="sv-me" type="button" data-sv="me" aria-label="Show where I am">${icon('locate', 22)}</button>
@@ -54,12 +57,16 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     return { ...p, label: `${end ? 'Line end' : 'Corner'} by site ${s ? s.id : '?'}` };
   });
   // permanent features that don't move when the lines are repainted: the best points of all
-  for (const f of model.site.fixed || []) pegs.push({ ...f, fixed: true });
+  for (const f of model.site.fixed || []) if (!f.painted) pegs.push({ ...f, fixed: true });   // a painted marker moves with the paint
+  if (cal) { pegs.length = 0; for (const f of model.site.fixed || []) if (f.cal) pegs.push({ ...f, fixed: true }); pegs.sort((a, b) => a.cal - b.cal); }
+  const nextMarker = () => pegs.find((p) => !pts.some((q) => q.peg === p.id)) || null;
+  const pick = (p) => (p ? { u: p.u, v: p.v, label: p.label, peg: p.id, find: p.find, cal: p.cal } : null);
 
   // ---------- state, kept on this phone so a reload doesn't lose points
   const saved = store.get(KEY);
-  let pts = saved && Array.isArray(saved.pts) ? saved.pts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.u) && p.t && Date.now() - p.t < 12 * 3600e3) : [];
+  let pts = saved && Array.isArray(saved.pts) ? saved.pts.filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.u) && p.t && Date.now() - p.t < (cal ? 4 : 12) * 3600e3) : [];
   let sel = null, rec = null, here = null, heading = null, framed = false, wake = null, closed = false;
+  if (cal) sel = pick(nextMarker());
   const save = () => store.set(KEY, { pts, t: Date.now() });
 
   const map = new MapView($('.sv-map'), model, { grab: true, controls: true, wrapClass: 'sv-wrap' });
@@ -72,7 +79,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
 
   function paint() {
     const pins = [];
-    for (const p of pegs) if (!pts.some((q) => q.peg === p.id)) pins.push(p.fixed ? { u: p.u, v: p.v, r: 13, fill: '#f7c100', stroke: '#001f5c' } : { u: p.u, v: p.v, r: 11, fill: '#fff', stroke: '#14201a' });
+    for (const p of pegs) if (!pts.some((q) => q.peg === p.id)) pins.push(p.fixed ? { u: p.u, v: p.v, r: cal ? 16 : 13, fill: '#f7c100', stroke: '#001f5c', text: cal ? String(p.cal) : '' } : { u: p.u, v: p.v, r: 11, fill: '#fff', stroke: '#14201a' });
     const r = fit();
     pts.forEach((q, i) => pins.push({ u: q.u, v: q.v, r: 15, fill: r && r.bad === i ? '#b3261e' : '#0b6b88', stroke: '#fff', ink: '#fff', text: String(i + 1) }));
     if (sel) pins.push({ u: sel.u, v: sel.v, r: 17, fill: '#ffd21f', stroke: '#14201a' });
@@ -120,7 +127,8 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     if (rec) return;
     let best = null, bd = 36 / map.view.s;                          // a generous 36 px finger radius
     for (const p of pegs) { const d = Math.hypot(p.u - u, p.v - v); if (d < bd) { bd = d; best = p; } }
-    sel = best ? { u: best.u, v: best.v, label: best.label, peg: best.id } : { u, v, label: 'Your own spot', peg: null };
+    if (cal && !best) return;
+    sel = best ? pick(best) : { u, v, label: 'Your own spot', peg: null };
     if (navigator.vibrate) navigator.vibrate(15);
     if (here && Math.hypot(here.u - sel.u, here.v - sel.v) > 6) {
       const pad = 6; map.fit({ u0: Math.min(here.u, sel.u) - pad, v0: Math.min(here.v, sel.v) - pad, u1: Math.max(here.u, sel.u) + pad, v1: Math.max(here.v, sel.v) + pad }, 24, true);
@@ -138,9 +146,9 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
   }
   function progress() {
     if (!rec) return;
-    const k = Math.min(1, (performance.now() - rec.t0) / (secs() * 1000));
+    const k = Math.min(1, (performance.now() - rec.t0) / (secs(cal) * 1000));
     $('.sv-bar i').style.width = `${(k * 100).toFixed(1)}%`;
-    $('.sv-left').textContent = `Hold still. ${Math.ceil(secs() * (1 - k))} s to go, ${rec.fixes.length} readings`;
+    $('.sv-left').textContent = `Hold still. ${Math.ceil(secs(cal) * (1 - k))} s to go, ${rec.fixes.length} readings`;
     if (k >= 1) finish();
   }
   function finish() {
@@ -150,7 +158,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     for (const f of r.fixes) { const k = 1 / (f.acc * f.acc); w += k; lat += f.lat * k; lon += f.lon * k; }
     const acc = r.fixes.reduce((a, f) => a + f.acc, 0) / r.fixes.length;
     pts.push({ u: sel.u, v: sel.v, label: sel.label, peg: sel.peg, lat: lat / w, lon: lon / w, acc: +acc.toFixed(1), n: r.fixes.length, t: Date.now() });
-    save(); sel = null;
+    save(); sel = cal ? pick(nextMarker()) : null;
     if (navigator.vibrate) navigator.vibrate([40, 60, 40]);
     toast(`Point ${pts.length} saved`);
     paint(); update();
@@ -192,6 +200,8 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     else if (!gps.est) step(gps.error ? $('.sv-step').textContent : 'Please stand still in the open for GPS to connect.');
     else if (far) step(`You're about ${fmtDist(d)} from ${model.market.venue}. Go there to record points. You can still look around the map.`);
     else if (!sharp) step(`Please stand still in the open for GPS to connect. It's within about ${fmtDist(ra)} so far and needs to be within 10 m.`);
+    else if (cal && n >= 3) step('All three done. Tap See result to use it for today.');
+    else if (cal && sel) step(`Marker ${sel.cal} of 3. ${sel.find || ''} ${dSel != null && dSel > NEAR ? 'Follow the dashed line there.' : 'Hold the phone still on the spot, then tap Record.'}`);
     else if (sel && dSel != null && dSel > NEAR) step('Walk to the yellow dot, following the dashed line. The blue dot is you.');
     else if (sel) step('Stand right on that spot, hold the phone still, then tap Record.');
     else if (n === 0) step('Point 1 of 3. Walk to a dot and tap it on the map. Gold dots (the steps and a picnic slab) never move, so use them when you can. White dots are painted line ends.');
@@ -213,7 +223,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     btn.hidden = !!rec; $('.sv-prog').hidden = !rec;
     const away = dSel != null && dSel > NEAR;
     btn.disabled = !sel || !gps.raw || !onSite || away;
-    btn.textContent = far ? `Go to ${model.market.venue} to record` : gps.est && !sharp ? 'Waiting for GPS to connect' : away ? 'Walk to the yellow dot first' : !sel ? 'Tap a dot on the map' : `Record point ${n + 1}`;
+    btn.textContent = far ? `Go to ${model.market.venue} to record` : gps.est && !sharp ? 'Waiting for GPS to connect' : away ? 'Walk to the yellow dot first' : !sel ? 'Tap a dot on the map' : `${cal && sel ? `Record marker ${sel.cal}` : `Record point ${n + 1}`}`;
 
     const r = fit(), off = (i) => (r && n >= 3 ? `, ${r.res[i] < 0.95 ? 'fits within 1 m' : `${r.res[i].toFixed(1)} m out`}` : '');
     $('.sv-pts').innerHTML = pts.map((p, i) => `<li class="sv-pt${r && r.bad === i ? ' bad' : ''}"><span class="n">${i + 1}</span><span><b>${esc(p.label)}</b><small>${p.n} readings, about ±${p.acc} m${off(i)}</small></span>
@@ -238,6 +248,18 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     const numbers = `"lat": ${r.lat}, "lon": ${r.lon}, "bearing": ${r.bearing}, "surveyed": true`;
     const link = `${rootUrl}?geo=${r.lat},${r.lon},${r.bearing}`;
     const canPub = hasKey() && !!store.get('admin'), poor = r.quality === 'poor';
+    if (cal) {                                           // one phone, one day: no publishing, nothing to share
+      openSheet('Phone calibrated', `
+        <div class="sv-score" data-q="${r.quality}"><b>${r.rms.toFixed(1)} m</b><span>${fitWords(r)}</span></div>
+        <p>For this phone today, the stalls move ${sum / model.stalls.length < 1 ? 'less than 1 m' : `about ${Math.round(sum / model.stalls.length)} m`} on average and turn ${turn.toFixed(1)}°. It wears off at midnight.</p>
+        <button class="btn btn-primary btn-big btn-full" type="button" data-r="use"${poor ? ' disabled' : ''}>${poor ? 'Redo a marker first' : 'Use it on this phone today'}</button>
+        <div class="actions"><button class="btn" type="button" data-r="more">Redo a marker</button></div>
+        <p class="fine">${poor ? 'One marker reads well away from the others. Remove it from the list and record it again.' : 'Everyone else is unaffected. This only lines up your phone with today\'s GPS.'}</p>`, (sh) => {
+        sh.querySelector('[data-r="use"]').onclick = () => { closeSheet(); close(); onUse && onUse(r, null, today()); };
+        sh.querySelector('[data-r="more"]').onclick = closeSheet;
+      });
+      return;
+    }
     openSheet('Survey result', `
       <div class="sv-score" data-q="${r.quality}"><b>${r.rms.toFixed(1)} m</b><span>${fitWords(r)}</span></div>
       <p>Using this moves the stalls ${sum / model.stalls.length < 1 ? 'less than 1 m' : `about ${Math.round(sum / model.stalls.length)} m`} on average (${most < 1 ? 'under 1' : Math.round(most)} m at most) and turns them ${turn.toFixed(1)}°.</p>
@@ -281,7 +303,7 @@ export function openSurvey(model, { onUse, onClose, rootUrl, motion } = {}) {
     const rm = e.target.closest('.sv-rm');
     if (rm) {
       const i = +rm.dataset.i;
-      if (armed === i) { pts.splice(i, 1); save(); armed = null; paint(); update(); toast('Point removed'); return; }
+      if (armed === i) { pts.splice(i, 1); save(); armed = null; if (cal) sel = pick(nextMarker()); paint(); update(); toast('Point removed'); return; }
       armed = i; rm.classList.add('armed'); rm.innerHTML = 'Remove?'; setTimeout(() => { if (armed === i) { armed = null; update(); } }, 4000); return;
     }
     const b = e.target.closest('[data-sv]'); if (!b) return;

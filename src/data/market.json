@@ -293,16 +293,29 @@
   ],
   "fixed": [
    {
+    "id": "F3",
+    "u": 52.65,
+    "v": 44.89,
+    "label": "Site 4: the corner where it meets site 3",
+    "painted": true,
+    "cal": 1,
+    "find": "On the front line of the row of sites 3 to 9. Stand on the painted tick between site 3 and site 4."
+   },
+   {
     "id": "F1",
     "u": 76.23,
     "v": 47.41,
-    "label": "Bottom of the steps, by the right-hand post"
+    "label": "Bottom of the steps, the right-hand post",
+    "cal": 2,
+    "find": "Stand at the foot of the steps, facing up them. The spot is at the base of the right-hand timber post, where the concrete meets the dirt."
    },
    {
     "id": "F2",
     "u": 96.91,
     "v": 13.94,
-    "label": "Picnic table slab by site 26, south-east corner"
+    "label": "Picnic table slab by site 26, the corner on the site 25 side",
+    "cal": 3,
+    "find": "The concrete slab under the picnic table just behind site 26. Stand on the slab corner closest to site 26’s painted line, on the site 25 side."
    }
   ]
  },

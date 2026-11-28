@@ -79,9 +79,20 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     const x = fwd.x + up.x, z = fwd.z + up.z;
     return Math.hypot(x, z) < 0.3 ? null : norm360(Math.atan2(x, -z) / DEG);
   }
+  // size the camera picture ourselves ("cover"): some iPhone browsers ignore object-fit on a live camera
+  // and draw it small in the middle, and the picture's size can change after it starts
+  const seen = { vw: 0, vh: 0, W: 0, H: 0 };
+  function fitVideo(W, H) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    if (!vw || !vh) return;
+    const k = Math.max(W / vw, H / vh), w = Math.ceil(vw * k), h = Math.ceil(vh * k);
+    Object.assign(video.style, { width: `${w}px`, height: `${h}px`, left: `${Math.floor((W - w) / 2)}px`, top: `${Math.floor((H - h) / 2)}px`, right: 'auto', bottom: 'auto' });
+  }
   function resize() {
     const W = el.clientWidth, H = el.clientHeight;
     if (!W || !H) return;
+    Object.assign(seen, { vw: video.videoWidth, vh: video.videoHeight, W, H });
+    fitVideo(W, H);
     renderer.setSize(W, H, false); camera.aspect = W / H;
     let vf = W < H ? 62 : 46;
     if (S.mode === 'ar' && video.videoWidth) {
@@ -113,7 +124,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       const stream = await p.camera;
       if (S.closed) { stream.getTracks().forEach((t) => t.stop()); return; }
       S.stream = stream; video.srcObject = stream;
-      video.addEventListener('loadedmetadata', resize, { once: true });
+      video.addEventListener('loadedmetadata', resize); video.addEventListener('resize', resize); video.addEventListener('playing', resize);
       await video.play().catch(() => {});
       resize();
       // ask for location only after the camera prompt is answered: two prompts at once can lose one on iPhones
@@ -273,6 +284,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   let hudT = 0, miniT = 0;
   function hud(now) {
     if (now - hudT < 120) return; hudT = now;
+    if (video.videoWidth !== seen.vw || video.videoHeight !== seen.vh || el.clientWidth !== seen.W || el.clientHeight !== seen.H) resize();
     if (S.mode !== 'ar') return;
     if (S.pose === 'wait') {
       guide.classList.add('waiting'); $('.v-dist').textContent = 'Finding you';

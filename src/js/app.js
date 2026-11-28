@@ -366,12 +366,12 @@ function stallView(s) {
 
 const copy = copyText;
 
-async function launch(stall, mode, btn) {
+async function launch(stall, mode, btn, extra = {}) {
   const perms = grabPermissions();   // must start inside the tap
   btn.disabled = true;
   try {
     const { openViewer } = await import('./viewer.js');
-    viewer = openViewer(model, stall, mode, perms, { visitor: VISITOR, onClose() { viewer = null; if (history.state && history.state.viewer) history.back(); } });
+    viewer = openViewer(model, stall, mode, perms, { visitor: VISITOR, ...extra, onClose() { viewer = null; if (history.state && history.state.viewer) history.back(); } });
     try { history.pushState({ viewer: 1 }, ''); } catch (e) { /* fine without it */ }   // so the phone's back button closes the camera view
   } catch (e) {
     if (perms) perms.camera.then((st) => st.getTracks().forEach((t) => t.stop())).catch(() => {});
@@ -424,6 +424,12 @@ function organiserView() {
       <p>${store.get('admin') ? 'On. The camera view on this phone shows Fix my spot, Line it up and Tap where I am.' : 'Off. Stallholders get a camera view where the stalls stay put. Turn this on to fine-tune it with Fix my spot, Line it up and Tap where I am.'}</p>
       <button class="btn${store.get('admin') ? '' : ' btn-primary'}" type="button" id="adm">${store.get('admin') ? 'Turn admin tools off' : 'Turn admin tools on'}</button>
     </section>
+    ${store.get('admin') ? `<section class="sv-card">
+      <h2>Mark out the lines</h2>
+      <p>A camera view for painting: it shows every row line, the tick at each site boundary, the pegs and the site numbers on the grass.</p>
+      <button class="btn btn-primary btn-big btn-full" type="button" data-act="paint">${icon('camera')}<span>Open the line marking camera</span></button>
+      <p class="fine">Phone GPS is good to a metre or so straight after you fix your spot at a peg, then drifts. Check against the pegs as you go.</p>
+    </section>` : ''}
     ${store.get('admin') ? `<section id="pub">
       <h2>Publish from this phone</h2>
       ${hasKey() ? `<p>Set up. Survey results can be published for everyone with one tap.</p>
@@ -479,6 +485,8 @@ function organiserView() {
     kd.dataset.armed = '1'; kd.textContent = 'Tap again to remove the key'; kd.classList.add('btn-danger');
     setTimeout(() => { if (kd.isConnected) { delete kd.dataset.armed; kd.textContent = 'Remove the GitHub key'; kd.classList.remove('btn-danger'); } }, 5000);
   };
+  const pb = app.querySelector('[data-act="paint"]');
+  if (pb) pb.addEventListener('click', () => launch(null, 'ar', pb, { paint: true, visitor: false }));
   app.querySelector('#adm').addEventListener('click', () => {
     const on = !store.get('admin');
     if (on) store.set('admin', 1); else store.del('admin');

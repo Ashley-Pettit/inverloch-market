@@ -59,7 +59,7 @@ export function createWorld(model, target, mode, opts = {}) {
   }
   const basic = (color, opacity = 1) => keep(new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, depthWrite: false }));
   const others = model.stalls.filter((s) => s !== target);
-  scene.add(new THREE.Mesh(strips(others, 0.09, 0.03), basic(0xffffff, 0.95)));
+  if (!opts.paint) scene.add(new THREE.Mesh(strips(others, 0.09, 0.03), basic(0xffffff, 0.95)));
 
   // ---- gazebo mock-ups (instanced)
   const roofG = keep(new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1, true)); roofG.rotateY(Math.PI / 4);
@@ -163,6 +163,52 @@ export function createWorld(model, target, mode, opts = {}) {
     for (const sp of labels) sp.position.y = on ? EAVE + PEAK + (sp.userData.nb ? 0.9 : 0.6) : (sp.userData.nb ? 1.4 : 1.1);
   }
   setExamples(true);
+
+  // ---- line marking (organisers): what gets painted. A line along the front of each row, a tick at
+  // every site boundary, a post at every line end and corner, and the site number on the grass.
+  if (opts.paint) {
+    setExamples(false);
+    const PINK = 0xff2fb4, AMBER = 0xffa000;
+    const quads = (pairs, width, y) => {
+      const pos = [];
+      for (const [a0, b0] of pairs) {
+        const a = P(...a0), b = P(...b0), d = b.clone().sub(a).normalize(), p = new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(width / 2);
+        const q = [a.clone().sub(p), a.clone().add(p), b.clone().add(p), b.clone().sub(p)];
+        for (const i of [0, 1, 2, 0, 2, 3]) pos.push(q[i].x, y, q[i].z);
+      }
+      const g = keep(new THREE.BufferGeometry()); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return g;
+    };
+    const segs = (list) => list.flatMap((st) => [[st.corners[0], st.corners[1]],
+      ...[st.corners[0], st.corners[1]].map((c) => [[c[0] + st.f[0] * 0.3, c[1] + st.f[1] * 0.3], [c[0] - st.f[0] * 0.3, c[1] - st.f[1] * 0.3]])]);
+    const sure = model.stalls.filter((st) => !st.est), guess = model.stalls.filter((st) => st.est);
+    scene.add(new THREE.Mesh(quads(segs(sure), 0.1, 0.035), basic(PINK)));
+    if (guess.length) scene.add(new THREE.Mesh(quads(segs(guess), 0.1, 0.036), basic(AMBER)));
+    const pegs = model.site.pegs || [];
+    if (pegs.length) {
+      const post = new THREE.InstancedMesh(boxG, lam(PINK, 1), pegs.length);
+      pegs.forEach((pg, i) => post.setMatrixAt(i, m4.compose(P(pg.u, pg.v, 0.3), q.identity(), sc.set(0.07, 0.6, 0.07))));
+      scene.add(post);
+    }
+    // site numbers flat on the grass, 1 m inside the site, reading the right way up from the walkway
+    const CW = 128, CH = 96, PER = 16, n = model.stalls.length, rows = Math.ceil(n / PER);
+    const atlas = keep(canvasTex(CW * PER, CH * rows, (g) => {
+      g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `800 76px ${TEXT}`; g.lineWidth = 8; g.strokeStyle = 'rgba(16,32,26,.7)';
+      model.stalls.forEach((st, i) => { const x = (i % PER) * CW + CW / 2, y = Math.floor(i / PER) * CH + CH / 2 + 4; g.fillStyle = st.est ? '#ffa000' : '#ff2fb4'; g.strokeText(st.id, x, y, CW - 8); g.fillText(st.id, x, y, CW - 8); });
+    }));
+    const pos = [], uvs = [];
+    model.stalls.forEach((st, i) => {
+      const [fx, fy] = st.f, R = [-fy, fx], U = [-fx, -fy], w = 1.0, h = 0.75;
+      const C = [st.front[0] - fx * 1.0, st.front[1] - fy * 1.0];
+      const at = (a, b) => { const v = P(C[0] + R[0] * a + U[0] * b, C[1] + R[1] * a + U[1] * b); return [v.x, 0.04, v.z]; };
+      const bl = at(-w / 2, -h / 2), br = at(w / 2, -h / 2), tr = at(w / 2, h / 2), tl = at(-w / 2, h / 2);
+      pos.push(...bl, ...br, ...tr, ...bl, ...tr, ...tl);
+      const u0 = (i % PER) / PER, v0 = 1 - (Math.floor(i / PER) + 1) / rows, u1 = u0 + 1 / PER, v1 = v0 + 1 / rows;
+      uvs.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
+    });
+    const ng = keep(new THREE.BufferGeometry());
+    ng.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); ng.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    scene.add(new THREE.Mesh(ng, keep(new THREE.MeshBasicMaterial({ map: atlas, transparent: true, depthWrite: false, side: THREE.DoubleSide }))));
+  }
 
   // ---- your site
   let arrow = null, beacon = null, yourLabel = null, guide = null, floorMat = null, fade = [];

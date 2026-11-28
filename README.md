@@ -1,7 +1,7 @@
 # Inverloch Farmers Market stall finder
 
 A phone web app for stallholders at the Inverloch Lions Community Farmers Market (The Glade, Inverloch).
-Pick a site number, see it on the site map, in 3D, or through the phone camera with the stalls drawn over the real ground.
+Pick a site number, see it on the site map or through the phone camera with the stalls drawn over the real ground.
 
 ## How it fits together
 

@@ -150,7 +150,7 @@ function finderView() {
     </section>
     <section>
       <h2>How it works</h2>
-      <ol class="steps"><li>Pick your site number.</li><li>See it on the site map and in 3D.</li><li>Follow the arrow with your phone camera.</li></ol>
+      <ol class="steps"><li>Pick your site number.</li><li>See it on the site map.</li><li>Follow the arrow with your phone camera.</li></ol>
     </section>
     ${footer(false)}
   </main>`;
@@ -265,8 +265,7 @@ function stallView(s) {
       </div>
       <p class="hero-sub">${visitor ? `${s.name ? `Site ${esc(s.id)} at the ` : 'At the '}${esc(model.market.short)}, ${esc(model.market.venue)}.` : `${s.name ? `Site ${esc(s.id)}. ` : ''}About ${sizeText(s)}. The painted line is your front edge.`}</p>
       <button class="btn btn-primary btn-big btn-wide" type="button" data-act="ar">${icon('camera')}<span>${visitor ? 'Walk me there' : 'Find it with my camera'}</span></button>
-      <div class="tools3">
-        <button class="btn btn-quiet" type="button" data-act="3d">${icon('cube')}<span>View in 3D</span></button>
+      <div class="tools3 two">
         <button class="btn btn-quiet" type="button" data-act="locate">${icon('locate')}<span>Locate me</span></button>
         <button class="btn btn-quiet" type="button" data-act="zoom">${icon('expand')}<span>Whole market</span></button>
       </div>
@@ -340,7 +339,7 @@ function stallView(s) {
   app.querySelector('main').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act;
-    if (act === 'ar' || act === '3d') launch(s, act, b);
+    if (act === 'ar') launch(s, act, b);
     if (act === 'zoom') { wide = !wide; label(b, wide ? 'My site' : 'Whole market'); frame(true); }
     if (act === 'locate') locate(b);
     if (act === 'cal' && nm) {
@@ -362,7 +361,7 @@ function stallView(s) {
 const copy = copyText;
 
 async function launch(stall, mode, btn) {
-  const perms = mode === 'ar' ? grabPermissions() : null;   // must start inside the tap
+  const perms = grabPermissions();   // must start inside the tap
   btn.disabled = true;
   try {
     const { openViewer } = await import('./viewer.js');
@@ -370,7 +369,7 @@ async function launch(stall, mode, btn) {
     try { history.pushState({ viewer: 1 }, ''); } catch (e) { /* fine without it */ }   // so the phone's back button closes the camera view
   } catch (e) {
     if (perms) perms.camera.then((st) => st.getTracks().forEach((t) => t.stop())).catch(() => {});
-    toast('The 3D view could not start on this phone. The map still shows your site.', 7000);
+    toast('The camera view could not start on this phone. The map still shows your site.', 7000);
   }
   btn.disabled = false;
 }

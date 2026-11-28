@@ -1,5 +1,4 @@
-// Full-screen viewer: camera AR (virtual stalls over the live camera) and a
-// drag-around 3D view of the same scene.
+// Full-screen camera view: virtual stalls drawn over the live camera (AR only).
 import { THREE, createWorld } from './world.js';
 import { DEG, norm180, norm360, clamp, stallTitle, esc } from './model.js';
 import { MapView, loadPhoto } from './plan.js';
@@ -11,7 +10,7 @@ const fmtDist = (d) => (d < 950 ? `${Math.round(d)} m` : `${(d / 1000).toFixed(d
 
 export function openViewer(model, stall, mode, perms, hooks = {}) {
   const el = document.createElement('div');
-  el.className = 'viewer'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Camera and 3D view of ${stallTitle(stall)}`);
+  el.className = 'viewer'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', `Camera view of ${stallTitle(stall)}`);
   el.innerHTML = `
     <video class="v-cam" playsinline muted autoplay></video>
     <canvas class="v-gl"></canvas>
@@ -31,7 +30,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     <div class="v-bar">
       <button class="v-btn" type="button" data-act="line">Line it up</button>
       <button class="v-btn" type="button" data-act="spot">Fix my spot</button>
-      <button class="v-btn" type="button" data-act="mode"></button>
     </div>
     <div class="v-sheet" hidden></div>`;
   document.body.appendChild(el);
@@ -53,6 +51,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   const admin = !!store.get('admin');                     // only organisers can nudge the stalls around
   const GOOD = 10;                                        // metres: GPS has to be at least this good to place the stalls
   const weak = $('.v-weak');
+  el.classList.toggle('nobar', !admin);
   if (!admin) { mini.setAttribute('aria-label', 'Map of where you are'); mini.tabIndex = -1; mini.classList.add('static'); }
   const S = {
     mode: null, pose: 'wait', t0: performance.now(), heading: 0, raw: 0, yawFix: null, practiceRot: 0, practice: null,
@@ -95,7 +94,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     world = createWorld(model, stall, m, { visitor: !!hooks.visitor });
     if (m === '3d' && !S.told3d) { S.told3d = true; say('Drag to look around. Pinch to zoom.', 5000); }
     if (m === '3d') loadPhoto(model).then((p) => { if (p && world && world.scene.userData.paintGround) world.scene.userData.paintGround(p); });
-    $('[data-act="mode"]').textContent = m === 'ar' ? 'Switch to 3D' : 'Switch to camera';
     $('[data-act="line"]').hidden = $('[data-act="spot"]').hidden = m !== 'ar' || !admin;
     guide.hidden = m !== 'ar'; mini.hidden = m !== 'ar' || S.pose === 'wait'; gpsChip.hidden = m !== 'ar';
     sheet.hidden = true; S.lining = false; el.classList.remove('lining');
@@ -115,9 +113,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       // ask for location only after the camera prompt is answered: two prompts at once can lose one on iPhones
       S.t0 = performance.now(); gps.start(null, () => {});
     } catch (e) {
-      stopSensors();
-      setMode('3d');
-      say("Couldn't open the camera, so this is the 3D view. Allow the camera for this page, or open the link in Safari or Chrome.", 12000);
+      stopSensors(); noCamera();
       return;
     }
     const motion = await p.motion;
@@ -169,7 +165,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       <ul class="v-help">${denied ? '' : '<li>Step out from under trees and roofs. It usually takes under a minute.</li>'}<li>${esc(locationHelp())}</li></ul>
       <div class="v-row${admin ? '' : ' one'}">${admin ? '<button class="btn btn-primary" type="button" data-s="manual">Tap where I am</button>' : ''}
       <button class="btn${admin ? '' : ' btn-primary'}" type="button" data-s="wait">${denied ? 'Try again' : 'Keep waiting'}</button></div>
-      <div class="v-row"><button class="btn btn-quiet" type="button" data-s="practice">Practice mode</button><button class="btn btn-quiet" type="button" data-s="3d">3D view</button></div>`;
+      <div class="v-row"><button class="btn btn-quiet" type="button" data-s="practice">Practice mode</button><button class="btn btn-quiet" type="button" data-s="close">Close</button></div>`;
     sheet.hidden = false;
     if (admin) sheet.querySelector('[data-s="manual"]').onclick = () => { closeSheet(); openSpot(); };
     sheet.querySelector('[data-s="wait"]').onclick = () => {
@@ -177,16 +173,24 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       if (denied) { gps.stop(); gps.error = null; gps.start(null, () => {}); }
     };
     sheet.querySelector('[data-s="practice"]').onclick = () => { closeSheet(); startPractice(); };
-    sheet.querySelector('[data-s="3d"]').onclick = () => { stopSensors(); setMode('3d'); };
+    sheet.querySelector('[data-s="close"]').onclick = close;
   }
   function askPractice(why) {
     sheet.innerHTML = `<h2>Try practice mode</h2>
       <p>${why} Practice mode drops the market around you, with site ${esc(stall.id)} about 15 metres ahead. Stand still and look around to try it out.</p>
       <div class="v-row"><button class="btn btn-primary" type="button" data-s="practice">Start practice mode</button>
-      <button class="btn" type="button" data-s="3d">Show the 3D view</button></div>`;
+      <button class="btn" type="button" data-s="close">Close</button></div>`;
     sheet.hidden = false;
     sheet.querySelector('[data-s="practice"]').onclick = () => { sheet.hidden = true; startPractice(); };
-    sheet.querySelector('[data-s="3d"]').onclick = () => { stopSensors(); setMode('3d'); };
+    sheet.querySelector('[data-s="close"]').onclick = close;
+  }
+  function noCamera() {
+    sheet.innerHTML = `<h2>Camera is off</h2>
+      <p>Allow the camera for this page, or open the link in Safari or Chrome.</p>
+      <div class="v-row"><button class="btn btn-primary" type="button" data-s="again">Try again</button><button class="btn" type="button" data-s="close">Close</button></div>`;
+    sheet.hidden = false;
+    sheet.querySelector('[data-s="again"]').onclick = () => { closeSheet(); S.pose = 'wait'; S.asked = null; startAR(grabPermissions()); };
+    sheet.querySelector('[data-s="close"]').onclick = close;
   }
   function startPractice() {
     const u = stall.front[0] + stall.f[0] * 13 + stall.r[0] * 2.5, v = stall.front[1] + stall.f[1] * 13 + stall.r[1] * 2.5;
@@ -381,10 +385,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     const act = e.target.closest('[data-act]'); if (!act) return;
     if (act.dataset.act === 'line') openLine();
     if (act.dataset.act === 'spot') openSpot();
-    if (act.dataset.act === 'mode') {
-      if (S.mode === 'ar') { stopSensors(); closeSheet(); setMode('3d'); }
-      else { closeSheet(); S.pose = 'wait'; S.asked = null; S.t0 = performance.now(); S.yawFix = null; S.practiceRot = 0; S.practice = null; startAR(grabPermissions()); }
-    }
   });
   mini.addEventListener('click', () => { if (admin) openSpot(); });
   function close() {
@@ -413,7 +413,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   }
   document.addEventListener('visibilitychange', wake_up);
 
-  if (mode === 'ar') startAR(perms || grabPermissions()); else setMode('3d');
+  startAR(perms || grabPermissions());
   raf = requestAnimationFrame(frame);
   $('.v-close').focus({ preventScroll: true });
   window.__viewer = { S, admin, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };

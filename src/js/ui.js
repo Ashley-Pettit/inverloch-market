@@ -214,7 +214,7 @@ function openInstall() {
 function openAbout() {
   const m = ctx.market, c = m.contact || {};
   openSheet('About Stall Finder', `<div class="prose">
-    <p>Stall Finder shows stallholders at the ${esc(m.name)} where their site is at ${esc(m.venue)}: on the site map, in 3D, and through the phone camera.</p>
+    <p>Stall Finder shows stallholders at the ${esc(m.name)} where their site is at ${esc(m.venue)}: on the site map and through the phone camera.</p>
     <h3>Where the map comes from</h3>
     <p>The Lions Club's site map from August 2026, lined up with satellite imagery. Positions are good to a few metres, so the painted line on the grass is always the final word.</p>
     <h3>Your privacy</h3>

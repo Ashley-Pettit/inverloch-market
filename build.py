@@ -95,7 +95,7 @@ icon(192, rounded=True, path="img/icon-192.png"); icon(512, rounded=True, path="
 icon(512, inset=0.72).convert("RGB").save(os.path.join(OUT, "img/icon-maskable-512.png"))
 json.dump({
     "name": f"Stall Finder: {mk['short']}", "short_name": "Stall Finder",
-    "description": f"Find your stall site at the {mk['short']}, {mk['venue']}: on the map, in 3D and through your camera.",
+    "description": f"Find your stall site at the {mk['short']}, {mk['venue']}: on the map and through your camera.",
     "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait",
     "background_color": "#f2f4ef", "theme_color": "#f2f4ef", "lang": "en-AU",
     "icons": [{"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},

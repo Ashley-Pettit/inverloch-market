@@ -294,12 +294,11 @@
   "fixed": [
    {
     "id": "F3",
-    "u": 52.65,
-    "v": 44.89,
-    "label": "Site 4: the corner where it meets site 3",
-    "painted": true,
+    "u": 16.55,
+    "v": 31.65,
+    "label": "Blue exercise mat: the corner by site 65",
     "cal": 1,
-    "find": "On the front line of the row of sites 3 to 9. Stand on the painted tick between site 3 and site 4."
+    "find": "The blue rubber mat under the exercise equipment, right beside site 65. Stand on its corner out in the open grass, nearest site 65, not the corners under the trees."
    },
    {
     "id": "F1",

@@ -11,11 +11,11 @@ try:
         pg = ctx.new_page(); pg.on("pageerror", lambda e: logs.append(f"[pageerror] {e}")); pg.on("console", lambda m: logs.append(m.text) if m.type == "error" else None)
         pg.goto(B + "#organiser"); pg.evaluate("localStorage.setItem('admin','1')"); pg.reload(); pg.wait_for_selector('[data-act="calib"]')
         steps = pg.eval_on_selector_all("section:has([data-act=calib]) .steps li", "e => e.map(x => x.textContent)")
-        check("organiser: calibrate card lists the three markers in order", len(steps) == 3 and steps[0].startswith("Site 4") and "steps" in steps[1] and "slab" in steps[2], steps)
+        check("organiser: calibrate card lists the three markers in order", len(steps) == 3 and steps[0].startswith("Blue exercise mat") and "steps" in steps[1] and "slab" in steps[2], steps)
         pg.evaluate("window.__surveySeconds = 2")
         pg.click('[data-act="calib"]'); pg.wait_for_selector(".survey"); pg.wait_for_timeout(800)
         title = pg.inner_text(".sv-title"); first = pg.inner_text(".sv-sel b")
-        check("opens straight on marker 1", title.strip() == "Calibrate this phone" and first.startswith("Site 4"), (title, first))
+        check("opens straight on marker 1", title.strip() == "Calibrate this phone" and first.startswith("Blue exercise mat"), (title, first))
         for k, f in enumerate(FIX):
             lat, lon = ll(f["u"] + 2.0, f["v"] + 1.0)              # today this phone reads 2 m east, 1 m north
             pg.evaluate("([a, b]) => { window.__geo.fix = { lat: a, lon: b, acc: 4 }; }", [lat, lon])

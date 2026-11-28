@@ -83,7 +83,7 @@ old = json.load(open(f"{ROOT}/src/data/market.json"))
 # (toilet block, Sound Shell, shelter and paths all matched). lat/lon are for map pixel (600K, 200K).
 geo = old["geo"]; geo.update(anchorU=round(600 * K * MPP, 2), anchorV=round((H - 200 * K) * MPP, 2),
                               lat=-38.6352567, lon=145.7301349, bearing=344.0, surveyed=False)
-data = {"schema": 1, "market": old["market"], "geo": geo,
+data = {"schema": 1, "market": old["market"], "geo": geo,   # market details (dates, contact, venue) are kept from the existing file
         "site": {"bounds": [0, 0, round(W * MPP, 2), round(H * MPP, 2)], "photo": {"src": "img/sitemap.jpg", "w": small.width, "h": small.height},
                  "landmarks": [{"id": "shell", "label": "Sound Shell", "u": round(shell[0], 2), "v": round(shell[1], 2)}], "pegs": pegs},
         "stalls": stalls}

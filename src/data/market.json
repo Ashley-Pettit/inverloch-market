@@ -83,7 +83,16 @@
    "A standard site is 3 m by 3 m. Power is only on some sites."
   ],
   "mapCredit": "Site map: Inverloch Lions Club, August 2026",
-  "setupRule": "Set-up opens at 6am from September to April, and at 7am from May to August."
+  "setupRule": "Set-up opens at 6am from September to April, and at 7am from May to August.",
+  "contact": {
+   "name": "Ian Rasmussen",
+   "phone": "0428 625 578",
+   "email": "InverlochLionsMarket@outlook.com"
+  },
+  "venueLatLon": [
+   -38.6353415,
+   145.7298488
+  ]
  },
  "geo": {
   "lat": -38.6352567,

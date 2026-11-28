@@ -73,10 +73,35 @@ os.makedirs(os.path.join(OUT, "og"), exist_ok=True)
 og(os.path.join(OUT, "og/market.jpg"))
 for s in stalls: og(os.path.join(OUT, f"og/{s['id']}.jpg"), s)
 
-# app icon
-ic = Image.new("RGB", (180, 180), TURF7); d = ImageDraw.Draw(ic)
-d.rectangle((28, 34, 152, 146), outline=WHITE, width=14); d.polygon([(90, 62), (118, 118), (90, 101), (62, 118)], fill=MARK)
-ic.save(os.path.join(OUT, "img/icon-180.png"))
+# app icons: a painted stall bay with a gold map pin dropping into it
+def icon(size, rounded=False, inset=1.0, path=None):
+    k = 4; S = size * k; im = Image.new("RGBA", (S, S), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
+    if rounded: d.rounded_rectangle((0, 0, S - 1, S - 1), radius=int(S * 0.22), fill=TURF7)
+    else: d.rectangle((0, 0, S, S), fill=TURF7)
+    u = S / 32 * inset; o = S / 2 - 16 * u
+    P = lambda x, y: (o + x * u, o + y * u)
+    w = int(2.4 * u)
+    for a, b in (((9, 15), (9, 23.5)), ((9, 23.5), (23, 23.5)), ((23, 23.5), (23, 15))): d.line([P(*a), P(*b)], fill=WHITE, width=w)
+    for x, y in ((9, 15), (9, 23.5), (23, 23.5), (23, 15)): cx, cy = P(x, y); d.ellipse((cx - w / 2, cy - w / 2, cx + w / 2, cy + w / 2), fill=WHITE)
+    cx, cy = P(16, 12.7); r = 5.3 * u
+    d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=MARK)
+    d.polygon([P(11.3, 14.6), P(20.7, 14.6), P(16, 21.6)], fill=MARK)
+    h = 2.0 * u; d.ellipse((cx - h, cy - h, cx + h, cy + h), fill=TURF7)
+    im = im.resize((size, size), Image.LANCZOS)
+    if path: im.save(os.path.join(OUT, path))
+    return im
+icon(180, path="img/icon-180.png").convert("RGB").save(os.path.join(OUT, "img/icon-180.png"))
+icon(192, rounded=True, path="img/icon-192.png"); icon(512, rounded=True, path="img/icon-512.png")
+icon(512, inset=0.72).convert("RGB").save(os.path.join(OUT, "img/icon-maskable-512.png"))
+json.dump({
+    "name": f"Stall Finder: {mk['short']}", "short_name": "Stall Finder",
+    "description": f"Find your stall site at the {mk['short']}, {mk['venue']}: on the map, in 3D and through your camera.",
+    "start_url": "./", "scope": "./", "display": "standalone", "orientation": "portrait",
+    "background_color": "#f2f4ef", "theme_color": "#f2f4ef", "lang": "en-AU",
+    "icons": [{"src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+              {"src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+              {"src": "img/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}],
+}, open(os.path.join(OUT, "manifest.webmanifest"), "w"), indent=1)
 
 # assets live under a/<version>/ so a new release can never be half-loaded from an old cache
 AV = f"a/{a.version}/"
@@ -85,6 +110,12 @@ for folder in ("js", "css", "vendor", "fonts"): shutil.move(os.path.join(OUT, fo
 css_path = os.path.join(OUT, AV, "css/app.css"); css = open(css_path).read()
 open(css_path, "w").write(css.replace('url("../img/sitemap.jpg")', f'url("../../../img/sitemap.jpg?v={a.version}")'))
 json.dump({"v": a.version}, open(os.path.join(OUT, "version.json"), "w"))
+# offline: save the app, the data and the map photo on the phone the first time it opens
+pre = ["./", "data/market.json", "img/sitemap.jpg", "img/icon-192.png", "manifest.webmanifest", "og/market.jpg"] + [f"s/{x['id']}/" for x in stalls]
+for dp, _, fs in os.walk(os.path.join(OUT, AV)):
+    pre += [os.path.relpath(os.path.join(dp, f), OUT).replace(os.sep, "/") for f in sorted(fs)]
+sw = open(os.path.join(OUT, "sw.js")).read().replace("__VERSION__", a.version).replace("__PRECACHE__", json.dumps(pre))
+open(os.path.join(OUT, "sw.js"), "w").write(sw)
 
 # pages
 src = open(os.path.join(OUT, "index.html")).read()

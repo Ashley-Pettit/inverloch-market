@@ -1,30 +1,20 @@
 import { buildModel, stallTitle, sizeText, nextMarket, dayWord, formatDate, esc, neighbourhoodBounds, solveSurvey } from './model.js';
 import { MapView, drawPlan, fitView, loadPhoto } from './plan.js';
 import { grabPermissions, GpsTrack, store } from './sensors.js';
-import { rootUrl, makeShareCard, canvasFile, nativeShare, qrCanvas } from './share.js';
+import { rootUrl, makeShareCard, canvasFile, nativeShare, qrCanvas, shareText } from './share.js';
+import { icon, toast, copyText, initUI, setShare, openShare, calendarFile, saveFile, directionsUrl } from './ui.js';
 
 const app = document.getElementById('app');
 const html = document.documentElement;
 const params = new URLSearchParams(location.search);
 const clean = (t) => String(t || '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
-const PAGE_STALL = html.dataset.stall || params.get('s') || '';
+const PAGE_STALL = html.dataset.stall || params.get('s') || decodeURIComponent((location.pathname.match(/\/s\/([^/]+)\/?$/) || [])[1] || '');
 const PAGE_NAME = clean(params.get('n'));
 const VISITOR = params.has('visit');                       // a customer opening a stall's shared link
 if (PAGE_NAME && PAGE_STALL && !VISITOR) store.set('myName', { id: PAGE_STALL, name: PAGE_NAME });
 const ver = () => html.dataset.version || 'dev';
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 let data, model, geoParam = null, viewer = null, cleanup = [], scrollToShare = false;
-
-const ICONS = {
-  pin: '<path d="M12 21s7-6.2 7-11a7 7 0 1 0-14 0c0 4.8 7 11 7 11z"/><circle cx="12" cy="10" r="2.5"/>',
-  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
-  cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/>',
-  locate: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
-  expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
-  share: '<path d="M12 15V4M8 8l4-4 4 4M5 13v6h14v-6"/>',
-  go: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-};
-const icon = (n) => `<svg class="ic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n]}</svg>`;
 
 // Sites that share a painted line sit together on the ground, so the list is grouped the same way.
 const GROUPS = [['A'], ['B'], ['C', 'D', 'E', 'F'], ['H', 'I', 'J'], ['G'], ['K', 'L', 'M', 'N']];
@@ -35,12 +25,6 @@ function siteGroups() {
   return out;
 }
 
-function toast(msg, ms = 4200) {
-  let t = document.querySelector('.toast');
-  if (!t) { t = document.createElement('div'); t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
-  t.textContent = msg; t.classList.add('on');
-  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), ms);
-}
 function nextLine(short) {
   const nm = nextMarket(model.market); if (!nm) return '';
   const w = dayWord(nm.date, new Date(), !short);
@@ -51,6 +35,7 @@ const footer = (visitor, onOrg) => `<footer class="foot">
   ${visitor ? `<a href="${esc(rootUrl())}">Got a stall? Find your own site</a>` : ''}
   <a href="${esc(model.market.info)}" rel="noopener">Market details on the Lions Club page</a>
   ${visitor || onOrg ? '' : '<a href="#organiser">Organiser tools</a>'}
+  <a href="#" data-ui="about">About Stall Finder</a>
   <p>${esc(model.market.mapCredit || '')}. Stall finder version <span class="ver">${esc(ver())}</span></p>
 </footer>`;
 function linkFor(s, name, visit) {
@@ -103,6 +88,7 @@ async function boot() {
     return;
   }
   applyGeo();
+  initUI({ market: model.market, version: ver(), rootUrl: rootUrl() });
   window.addEventListener('hashchange', route);
   window.addEventListener('popstate', () => { if (viewer && !(history.state && history.state.viewer)) viewer.close(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkVersion(); });
@@ -134,7 +120,6 @@ function finderView() {
   const chip = (x) => `<a class="bay" href="#site-${esc(x.id)}" data-id="${esc(x.id)}" ${x.name ? `title="${esc(x.name)}"` : ''}>${esc(x.id)}${x.name ? `<small>${esc(x.name)}</small>` : ''}</a>`;
   app.innerHTML = `<main class="page">
     <header class="banner">
-      <p class="brand">${icon('pin')}<span>Stall Finder</span></p>
       <h1>Find your stall site</h1>
       <p class="banner-sub">${esc(model.market.short)}, ${esc(model.market.venue)}</p>
       ${when ? `<p class="chip">${esc(when)}</p>` : ''}
@@ -167,6 +152,7 @@ function finderView() {
     </section>
     ${footer(false)}
   </main>`;
+  setShare({ url: rootUrl(), title: `Stall Finder: ${model.market.short}`, text: `Find your stall site at the ${model.market.short}, ${model.market.venue}.`, image: 'og/market.jpg', sheetTitle: 'Share Stall Finder' });
   loadPhoto(model).then((photo) => {
     app.querySelectorAll('canvas.thumb').forEach((cv) => {
       const w = 132, h = Math.round(w * (model.bounds.v1 - model.bounds.v0) / (model.bounds.u1 - model.bounds.u0)), d = Math.min(window.devicePixelRatio || 1, 3);
@@ -218,6 +204,13 @@ function stallView(s) {
     setup.push(nm.setup ? `Set-up opens at ${nm.setup} ${w === 'today' || w === 'tomorrow' ? w : `on ${w}`}.` : `Check the set-up time for the ${(nm.label || 'next market').toLowerCase()} with the market contact.`);
   } else if (model.market.setupRule) setup.push(model.market.setupRule);
   setup.push(...(model.market.setup || []));
+  const ll = model.market.venueLatLon || [model.geoCfg.lat, model.geoCfg.lon];
+  const dayButtons = `<div class="actions">
+      ${nm ? `<button class="btn" type="button" data-act="cal">${icon('cal')}<span>Add to calendar</span></button>` : ''}
+      <a class="btn" href="${esc(directionsUrl(ll[0], ll[1], `${model.market.venue}, Inverloch`))}" target="_blank" rel="noopener">${icon('car')}<span>Directions</span></a>
+    </div>`;
+  const ct = model.market.contact || {};
+  const contactLine = ct.phone ? `<p class="fine">Lost on the day? Call the market manager, ${esc(ct.name)}, on <a href="tel:${esc(ct.phone.replace(/\s/g, ''))}">${esc(ct.phone)}</a>. <a href="${esc(model.market.info)}" rel="noopener">Lions Club market page</a></p>` : '';
   const stallholder = `
     <section>
       <h2>Your neighbours</h2>
@@ -227,7 +220,8 @@ function stallView(s) {
     <section>
       <h2>Setting up</h2>
       <ul class="facts">${setup.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
-      <p class="fine"><a href="${esc(model.market.info)}" rel="noopener">Check the Lions Club market page</a> for the latest details.</p>
+      ${dayButtons}
+      ${contactLine}
     </section>
     <section id="share">
       <h2>Tell your customers</h2>
@@ -250,10 +244,11 @@ function stallView(s) {
         <li>${nm ? esc(`${nm.label || 'Next market'}: ${cap(dayWord(nm.date))}, ${nm.hours}`) : 'Check the Lions Club page for the next date.'}</li>
         <li>${esc(model.market.venue)}, on The Esplanade, Inverloch.</li>
       </ul>
+      ${dayButtons}
     </section>
     <section>
       <h2>Share this stall</h2>
-      <div class="actions"><button class="btn btn-primary" type="button" data-act="share">${icon('share')}<span>Share</span></button><button class="btn" type="button" data-act="copy">Copy link</button></div>
+      <div class="actions"><button class="btn btn-primary" type="button" data-act="sharesheet">${icon('share')}<span>Share</span></button><button class="btn" type="button" data-act="copy">Copy link</button></div>
     </section>`;
   app.innerHTML = `<main class="page">
     <nav class="crumb"><a href="#find">All sites</a></nav>
@@ -291,6 +286,7 @@ function stallView(s) {
   cleanup.push(() => map.destroy());
 
   let file = null, alive = true, track = null;
+  setShare({ url, title: `${stallTitle(s)}, ${model.market.short}`, text: shareText(model, s), image: `og/${s.id}.jpg`, file: () => file, sheetTitle: visitor ? 'Share this stall' : `Share site ${s.id}` });
   cleanup.push(() => { alive = false; if (track) track.stop(); });
   const tEN = model.toEN(s.u, s.v), locStatus = app.querySelector('#loc-status');
   const label = (b, t) => { b.querySelector('span').textContent = t; };
@@ -342,8 +338,15 @@ function stallView(s) {
     if (act === 'ar' || act === '3d') launch(s, act, b);
     if (act === 'zoom') { wide = !wide; label(b, wide ? 'My site' : 'Whole market'); frame(true); }
     if (act === 'locate') locate(b);
+    if (act === 'cal' && nm) {
+      saveFile(calendarFile(model.market, nm, visitor
+        ? { title: `${s.name || `Site ${s.id}`} at the ${model.market.short}`, url, site: '' }
+        : { title: `${nm.label || 'Market day'}: site ${s.id}`, url: linkFor(s, s.officialName ? '' : s.name, false), site: s.id, setup: true }));
+      toast(visitor ? 'Calendar event made. Open it to add it.' : 'Calendar event made, with a reminder the evening before.');
+    }
     if (act === 'name') setName(app.querySelector('#nm').value);
     if (act === 'copy') copy(url, 'Link copied');
+    if (act === 'sharesheet') openShare();
     if (act === 'share') {
       const r = await nativeShare(model, s, url, file);
       if (r === 'unsupported') copy(url, "Sharing isn't available in this browser, so the link has been copied instead");
@@ -351,10 +354,7 @@ function stallView(s) {
   });
 }
 
-async function copy(text, okMsg) {
-  try { await navigator.clipboard.writeText(text); toast(okMsg); }
-  catch (e) { toast('Could not copy. Press and hold the link to copy it.'); }
-}
+const copy = copyText;
 
 async function launch(stall, mode, btn) {
   const perms = mode === 'ar' ? grabPermissions() : null;   // must start inside the tap
@@ -414,6 +414,7 @@ function organiserView() {
     ${footer(false, true)}
   </main>`;
 
+  setShare({ url: root, title: `Stall Finder: ${model.market.short}`, text: `Find your stall site at the ${model.market.short}.`, image: 'og/market.jpg', sheetTitle: 'Share Stall Finder' });
   const lkSite = app.querySelector('#lk-site'), lkName = app.querySelector('#lk-name'), lkUrl = app.querySelector('#lk-url'), lkQr = app.querySelector('.lk-qr');
   const lkLink = () => linkFor(model.byId.get(lkSite.value), clean(lkName.value), false);
   let lkT = 0;

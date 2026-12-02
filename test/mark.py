@@ -75,7 +75,7 @@ try:
         # tap a number on the camera if one's in view, otherwise one in the list
         how = pg.evaluate("() => { const b = [...document.querySelectorAll('.v-badges button')].find(x => x.style.display !== 'none'); if (b) { b.click(); return 'camera'; } document.querySelector('.v-pick button').click(); return 'list'; }")
         time.sleep(0.5); s = state()
-        check(f"tapping a number ({how}) marks it: one dot, asks for a second", not pg.evaluate("() => __viewer.asking()") and "second" in s["note"] and pg.evaluate("() => document.querySelectorAll('.v-dots i.on').length") == 1, s)
+        check(f"tapping a number ({how}) marks it: one dot, calibrated on one, offers a second", not pg.evaluate("() => __viewer.asking()") and "second" in s["note"] and pg.evaluate("() => document.querySelectorAll('.v-dots i.on').length") == 1, s)
         pg.screenshot(path=f"{OUT}/mark_second.png")
         pg.click('[data-s="reset"]'); time.sleep(1.5)
         s = state()
@@ -84,7 +84,7 @@ try:
         # ---- 2. two marks, exactly aimed: where you are, which way you face and how high you hold the phone all come right
         pg.evaluate("(a) => __viewer.markSeen(a[0], a[1])", [seen(K1), K1]); time.sleep(0.8)
         s1 = state()
-        check("one mark: moved, holding still, asks for a second", s1["hold"] and not s1["lined"] and "second" in s1["note"], s1)
+        check("one mark already counts as calibrated, and offers a second", s1["hold"] and s1["lined"] and "Calibrated on one" in s1["note"] and "second" in s1["note"] and s1["chip"] == "Calibrated", s1)
         pg.evaluate("(a) => __viewer.markSeen(a[0], a[1])", [seen(K2), K2]); time.sleep(0.8)
         s2 = state()
         check("two marks: within 0.15 m, 0.5 degrees and 3 cm of phone height", s2["lined"] and s2["pos_err"] < 0.15 and abs(s2["head_err"]) < 0.5 and abs(s2["eye"] - EYE_T) < 0.03, s2)

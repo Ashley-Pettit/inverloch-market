@@ -502,8 +502,10 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (M.marks.length === 1) {
       const de = k.en[0] - o[0], dn = k.en[1] - o[1];
       apply({ th: 0, sc: 1, to: (p) => [p[0] + de, p[1] + dn] }, C); M.marks[0].o = [...k.en];
-      M.flash = { at: performance.now(), ks: [k] };
-      M.note = { h: 'Now a second one', p: `Got ${k.ref}. Now one at least 3 m away.` }; calRender();
+      // one already helps: it fixes where you are, so it counts as calibrated; a second, ideally, also fixes which way you face
+      // (Ash, 3 December 2026: "even one point should be able to slightly improve the gps with at least one more being ideal")
+      M.flash = { at: performance.now(), ks: [k] }; S.lined = true; M.done = 1;
+      M.note = { h: 'Calibrated on one ✓', p: `Got ${k.ref}, so it knows where you are. A second one, 3 m or more away, also sets which way you face. Or tap Done.` }; calRender();
       return;
     }
     const last = M.marks[M.marks.length - 1];
@@ -538,15 +540,14 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (M.pending) { h = 'Which one is it?'; p = 'A few are drawn near there. Tap its number on the camera, or here.'; }
     else if (M.note) ({ h, p, warn = false } = M.note);
     else if (S.lined) { h = 'Calibrated ✓'; p = 'The lines stay put while you stand still. To redo it, point the + at another peg or tick.'; }
-    else if (M.marks.length === 1) { h = 'Now a second one'; p = 'At least 3 m from the first.'; }
     else { h = 'Point the + at a peg'; p = 'Or a line end or a tick you can see on the grass. Stand still while you mark.'; }
     H.textContent = h; const P = sheet.querySelector('.v-cal'); P.textContent = p; P.classList.toggle('bad', warn);
-    const n = S.lined && !M.marks.length && !M.pending ? Math.max(2, M.done) : M.marks.length;
+    const n = S.lined && !M.marks.length && !M.pending ? M.done || 1 : M.marks.length;
     const dots = sheet.querySelector('.v-dots');
     dots.innerHTML = [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}${i === 2 ? ' opt' : ''}"></i>`).join('');
-    dots.setAttribute('aria-label', `${Math.min(n, 3)} of 2 marked${n > 2 ? ', and a third' : ''}`);
+    dots.setAttribute('aria-label', `${Math.min(n, 3)} marked`);
     const lined = S.lined && !M.pending, mk = sheet.querySelector('[data-s="mark"]');
-    mk.hidden = !!M.pending; mk.classList.toggle('btn-primary', !lined); mk.textContent = lined && M.marks.length === 2 ? 'Mark a 3rd one' : 'Mark this spot';
+    mk.hidden = !!M.pending; mk.classList.toggle('btn-primary', !lined); mk.textContent = lined && M.marks.length === 1 ? 'Mark a 2nd one' : lined && M.marks.length === 2 ? 'Mark a 3rd one' : 'Mark this spot';
     sheet.querySelector('[data-s="finish"]').hidden = !lined; sheet.querySelector('[data-s="close"]').hidden = lined;
     el.classList.toggle('asking', !!M.pending);
     placeAim();

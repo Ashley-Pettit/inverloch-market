@@ -29,7 +29,8 @@ For a new site map, replace `ref/sitemap_upload.png`, adjust the line and peg ta
 ## Notes
 
 - The site map was placed on the ground by matching it to satellite imagery (see `tools/build_layout.py`). A site survey from Organiser tools can replace that.
-- Positions use the phone's GPS and compass, so expect a few metres of error. "Fix my spot" and "Line it up" in the camera view let each person correct it against the painted lines.
+- Positions use the phone's GPS and compass, so expect a few metres of error. In the line marking camera (Organiser tools), "Calibrate" (was "Line it up") corrects that against what's on the ground: aim the + at a peg, a line end or a site boundary tick and tap Mark. One mark sets where you are; a second, 3 m or more away, sets which way you face and how high you hold the phone (an exact fit on two points); a third makes it a least-squares fit and reports how well the three agree. When several pegs or ticks could be the one you aimed at, the app rings them in yellow and you tap the right one. After calibrating, the compass is ignored (the gyro holds the heading) and the lines stay put while you stand still; walking, they follow the GPS again. "Fix my spot" (tap the map) and dragging still work too. The stall camera stays locked for stallholders.
+- Everyone's camera view: the compass sets north as a slowly smoothed turn on top of the gyro (on Android too), so it doesn't wobble; the phone's motion sensor tells walking from standing still, which steadies the GPS while you stand; and the camera's field of view defaults to 68° across the long side, closer to most phones' main camera.
 - Nothing is recorded or uploaded. Camera, location and motion stay on the phone.
 - The site map picture belongs to the Inverloch Lions Club.
 - Font: Plus Jakarta Sans (SIL Open Font Licence). three.js and qrcode-generator are MIT licensed.

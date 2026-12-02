@@ -19,21 +19,55 @@ export function grabPermissions() {
   return out;
 }
 
+const wrap180 = (a) => { a = ((a % 360) + 360) % 360; return a > 180 ? a - 360 : a; };
+
+// Which way the phone points. The gyro's own reading (smooth, but its north is anywhere) leads, and the compass only says
+// where north is: an iPhone's webkitCompassHeading, or on Android the gap between the absolute (compass) events and the
+// gyro's own ones (yawGap: degrees to add to the gyro's heading). The camera view smooths that gap hard, so compass jitter
+// near cars and metal doesn't wobble the stalls. A browser with only absolute events gets them as they are (yawGap 0).
 export class Orientation {
-  constructor() { this.kind = null; this.alpha = 0; this.beta = 90; this.gamma = 0; this.compass = null; this.compassAcc = null; this.t = 0; this._abs = false; }
+  constructor() { this.kind = null; this.alpha = 0; this.beta = 90; this.gamma = 0; this.compass = null; this.compassAcc = null; this.t = 0; this.yawGap = 0; this.relT = -1e9; this.absT = -1e9; }
   start() {
-    this._onAbs = (e) => { if (e.alpha == null) return; this._abs = true; this._set(e, 'abs'); };
+    this._onAbs = (e) => {
+      if (e.alpha == null) return;
+      const now = performance.now(); this.absT = now;
+      if (now - this.relT > 400) { this.yawGap = 0; this._set(e, 'abs'); }          // no gyro events of their own: use these as they are
+      else { this.yawGap = wrap180(this.alpha - e.alpha); this.kind = 'abs'; }        // the gyro leads; the compass sets north
+    };
     this._onRel = (e) => {
       if (e.alpha == null) return;
+      const now = performance.now();
       if (typeof e.webkitCompassHeading === 'number' && !Number.isNaN(e.webkitCompassHeading)) {
-        this.compass = e.webkitCompassHeading; this.compassAcc = e.webkitCompassAccuracy; this._set(e, 'ios');
-      } else if (!this._abs) { this._set(e, e.absolute === true ? 'abs' : 'rel'); }
+        this.compass = e.webkitCompassHeading; this.compassAcc = e.webkitCompassAccuracy; this._set(e, 'ios'); return;
+      }
+      if (e.absolute === true) { if (now - this.absT > 400) { this.yawGap = 0; this._set(e, 'abs'); } return; }
+      this.relT = now; this._set(e, now - this.absT < 1500 ? 'abs' : 'rel');
     };
     window.addEventListener('deviceorientationabsolute', this._onAbs);
     window.addEventListener('deviceorientation', this._onRel);
   }
   _set(e, kind) { this.alpha = e.alpha; this.beta = e.beta; this.gamma = e.gamma; this.kind = kind; this.t = performance.now(); }
   stop() { window.removeEventListener('deviceorientationabsolute', this._onAbs); window.removeEventListener('deviceorientation', this._onRel); }
+}
+
+// Steps, from the phone's motion: whether you're walking or standing still. Standing still lets the GPS settle, and once
+// an organiser has lined the camera up, keeps the lines exactly where they are. state is null with no motion sensor.
+export class Steps {
+  constructor() { this.lp = 0; this.up = false; this.last = -1e9; this.seen = false; this.n = 0; }
+  start() {
+    this._on = (e) => {
+      const a = e.acceleration; let m;
+      if (a && a.x != null) m = Math.hypot(a.x, a.y, a.z);
+      else { const g = e.accelerationIncludingGravity; if (!g || g.x == null) return; m = Math.abs(Math.hypot(g.x, g.y, g.z) - 9.81); }
+      this.seen = true; this.lp = this.lp * 0.75 + m * 0.25;
+      const now = performance.now();
+      if (!this.up && this.lp > 1.2 && now - this.last > 330) { this.up = true; this.last = now; this.n++; }
+      else if (this.up && this.lp < 0.5) this.up = false;
+    };
+    window.addEventListener('devicemotion', this._on, { passive: true });
+  }
+  get state() { return !this.seen ? null : performance.now() - this.last < 2500 ? 'walking' : 'still'; }
+  stop() { window.removeEventListener('devicemotion', this._on); }
 }
 
 // GPS with a simple accuracy-weighted filter. Positions are metres east/north of the market anchor.
@@ -66,12 +100,12 @@ export class GpsTrack {
     const [e, n] = this.geo.toEN(p.coords.latitude, p.coords.longitude);
     const acc = Math.max(p.coords.accuracy || 10, 1.5), t = performance.now();
     if (this.raw && acc > this.raw.acc * 4 && t - this.raw.t < 20000) return;       // ignore a rough fix once precise ones are coming in
-    this.raw = { e, n, acc, t, lat: p.coords.latitude, lon: p.coords.longitude };
+    this.raw = { e, n, acc, t, lat: p.coords.latitude, lon: p.coords.longitude, speed: p.coords.speed || 0 };
     if (!this.est) { this.est = { e, n }; this.var = acc * acc; }
     else {
-      const dt = Math.min((t - this.lastT) / 1000, 5);
-      const moving = (p.coords.speed || 0) > 0.6;
-      this.var += ((moving ? 2.2 : 0.6) * dt) ** 2;
+      const dt = Math.min((t - this.lastT) / 1000, 5), st = this.motion ? this.motion() : null;   // 'walking', 'still' or null (no sensor)
+      const moving = (p.coords.speed || 0) > 0.6 || st === 'walking';
+      this.var += ((moving ? 2.2 : st === 'still' ? 0.35 : 0.6) * dt) ** 2;     // standing still: the fixes average out
       const k = this.var / (this.var + acc * acc);
       this.est.e += k * (e - this.est.e); this.est.n += k * (n - this.est.n); this.var *= 1 - k;
     }

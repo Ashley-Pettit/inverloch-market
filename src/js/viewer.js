@@ -2,7 +2,7 @@
 import { THREE, createWorld } from './world.js';
 import { DEG, norm180, norm360, clamp, stallTitle, esc } from './model.js';
 import { MapView, loadPhoto } from './plan.js';
-import { Orientation, GpsTrack, grabPermissions, store } from './sensors.js';
+import { Orientation, GpsTrack, Steps, grabPermissions, store } from './sensors.js';
 import { locationHelp } from './ui.js';
 
 const EYE = 1.55;
@@ -18,6 +18,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     <video class="v-cam" playsinline muted autoplay></video>
     <canvas class="v-gl"></canvas>
     <div class="v-drag"></div>
+    <div class="v-aim" aria-hidden="true"></div>
     <div class="v-top">
       <button class="v-btn v-close" type="button">Close</button>
       <div class="v-title">${paint ? '<span class="v-name">Mark out the lines</span>' : `<span class="v-bay">${esc(stall.id)}</span><span class="v-name">${esc(stallTitle(stall))}</span>`}</div>
@@ -31,7 +32,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     <div class="v-weak" role="status" hidden>Please stand still in the open for GPS to connect.</div>
     <button class="v-mini" type="button" aria-label="Open the map to fix my spot" hidden><canvas></canvas></button>
     <div class="v-bar">
-      <button class="v-btn" type="button" data-act="line">Line it up</button>
+      <button class="v-btn" type="button" data-act="line">Calibrate</button>
       <button class="v-btn" type="button" data-act="spot">Fix my spot</button>
       <button class="v-btn" type="button" data-act="ex" aria-pressed="true"></button>
     </div>
@@ -49,7 +50,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   camera.position.set(0, EYE, 0);
 
   const ori = new Orientation();
+  const steps = new Steps();
   const gps = new GpsTrack(model.geo);
+  gps.motion = () => steps.state;
   const decl = model.geoCfg.declination || 0;
   const calKey = `cal:${model.market.id}`;
   const admin = paint;                     // Line it up, Fix my spot and Tap where I am belong to the organisers' line marking camera
@@ -65,8 +68,8 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   if (!admin) { mini.setAttribute('aria-label', 'Map of where you are'); mini.tabIndex = -1; mini.classList.add('static'); }
   const S = {
     mode: null, pose: 'wait', t0: performance.now(), heading: 0, raw: 0, yawFix: null, practiceRot: 0, practice: null,
-    cal: { trim: 0, off: [0, 0] }, placed: false, look: { yaw: 0, pitch: -8 }, orbit: { yaw: 0, pitch: 28, dist: 16, auto: true },
-    lining: false, stream: null, arrived: false, compassTold: false, calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches, camFov: (store.get('camFov') || 64), base: null, closed: false,
+    cal: { trim: 0, off: [0, 0] }, eye: EYE, placed: false, hold: false, lined: false, locked: false, drift: [0, 0], prevBase: null, fixT: null, look: { yaw: 0, pitch: -8 }, orbit: { yaw: 0, pitch: 28, dist: 16, auto: true },
+    lining: false, stream: null, arrived: false, compassTold: false, calm: window.matchMedia('(prefers-reduced-motion: reduce)').matches, camFov: (store.get('camFov') || 68), base: null, closed: false,
   };
   let world = null, miniMap = null, spotMap = null, wake = null, noteTimer = 0;
   const want = new THREE.Vector3(), qGoal = new THREE.Quaternion(), qDev = new THREE.Quaternion(), qYaw = new THREE.Quaternion(), Yax = new THREE.Vector3(0, 1, 0);
@@ -132,7 +135,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
 
   async function startAR(p) {
     setMode('ar');
-    ori.start();
+    ori.start(); steps.start();
     try {
       const stream = await p.camera;
       if (S.closed) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -149,7 +152,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     const motion = await p.motion;
     setTimeout(() => {                                    // only complain if the phone really is sending nothing
       if (S.closed || S.mode !== 'ar') return;
-      if (ori.kind === 'rel') { say(admin ? "This phone isn't giving a compass direction. Use <b>Line it up</b> to swing the stalls into place."
+      if (ori.kind === 'rel') { say(admin ? "This phone isn't giving a compass direction. Use <b>Calibrate</b> to swing the stalls into place."
         : "This phone isn't giving a compass direction, so the stalls may face the wrong way. Go by the map and the numbers on the grass.", 12000); return; }
       if (ori.kind) return;
       say(motion === 'denied' ? 'Motion access is off, so drag the picture to look around. Reload the page and allow motion to fix that.'
@@ -157,10 +160,10 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     }, 2500);
     try { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } catch (e) { /* not supported */ }
     const saved = admin && store.get(calKey, true);
-    if (saved && Date.now() - saved.t < 45 * 60000) { S.cal = { trim: saved.trim, off: saved.off }; S.calLoaded = true; }
+    if (saved && Date.now() - saved.t < 45 * 60000) { S.cal = { trim: saved.trim, off: saved.off }; S.eye = clamp(saved.eye || EYE, 0.9, 2); S.calLoaded = true; S.hold = true; }
   }
   function stopSensors() {
-    ori.stop(); gps.stop();
+    ori.stop(); steps.stop(); gps.stop();
     if (S.stream) S.stream.getTracks().forEach((t) => t.stop());
     S.stream = null; video.srcObject = null;
     if (wake) { wake.release().catch(() => {}); wake = null; }
@@ -172,7 +175,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (S.asked) closeSheet();
     S.pose = 'real'; S.placed = false; mini.hidden = false;
     if (!store.get(tipsKey)) coach();
-    else if (admin && !S.calLoaded) say(paint ? 'Start at a peg: tap <b>Fix my spot</b>, then <b>Line it up</b>.' : 'Stalls sitting off the painted lines? Use <b>Fix my spot</b>, then <b>Line it up</b>.', 9000);
+    else if (admin && !S.calLoaded) say('Lines look off? Tap <b>Calibrate</b> and mark 2 or 3 pegs, line ends or ticks you can see.', 9000);
   }
   function decide() {
     if (S.pose !== 'wait' && S.pose !== 'manual') return;
@@ -238,9 +241,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (paint) {
       sheet.innerHTML = `<h2>Marking out the lines</h2>
         <ol class="v-tips"><li>Pink lines are what to paint: the line along each row, a tick at every site boundary, and posts at line ends and corners. Orange is a best guess.</li>
-        <li>Start at a peg or an old line end. Tap <b>Fix my spot</b> and tap that spot on the map.</li>
-        <li>Tap <b>Line it up</b> and drag sideways until the pink line runs along a line or peg you can see.</li>
-        <li>Walk the pink line and paint over it. Fix your spot again at each peg, as GPS drifts.</li></ol>
+        <li>Tap <b>Calibrate</b>. Aim the + at a peg, an old line end or a tick you can see and tap <b>Mark</b>. Then do 1 or 2 more, a few metres apart.</li>
+        <li>Walk the pink line and paint over it. The lines stay put while you stand still. Calibrate again every 30 m or so, as GPS drifts.</li>
+        <li>No pegs in sight? Tap <b>Fix my spot</b> and tap where you are on the map.</li></ol>
         <div class="v-row one"><button class="btn btn-primary" type="button" data-s="go">Start marking</button></div>`;
       sheet.hidden = false;
       sheet.querySelector('[data-s="go"]').onclick = () => { store.set(tipsKey, 1); closeSheet(); };
@@ -250,7 +253,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       <ol class="v-tips"><li>Hold your phone up and look around. ${hooks.visitor ? 'The stall you want' : 'Your site'} is the gold one.</li>
       <li>Follow the arrow and the distance at the bottom.</li>
       <li>The other stalls are only examples. Tap <b>Hide example stalls</b> to see just the lines.</li>
-      <li>${admin ? 'Stalls sitting off the painted lines? Tap Fix my spot, then Line it up.' : 'The numbers painted on the grass are always the final word.'}</li></ol>
+      <li>${admin ? 'Stalls sitting off the painted lines? Tap Calibrate and mark 2 or 3 pegs or line ends you can see.' : 'The numbers painted on the grass are always the final word.'}</li></ol>
       <div class="v-row one"><button class="btn btn-primary" type="button" data-s="go">Start looking</button></div>`;
     sheet.hidden = false;
     sheet.querySelector('[data-s="go"]').onclick = () => { store.set(tipsKey, 1); closeSheet(); };
@@ -262,12 +265,15 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       const o = ((screen.orientation && screen.orientation.angle) || window.orientation || 0) * DEG;
       eul.set(ori.beta * DEG, ori.alpha * DEG, -ori.gamma * DEG, 'YXZ');
       qDev.setFromEuler(eul).multiply(q1).multiply(q0.setFromAxisAngle(zee, -o));
-      if (ori.kind === 'ios' && ori.compass != null) {
-        const h = headingOf(qDev);
-        if (h != null && !(ori.compassAcc < 0)) {
-          const d = norm180(ori.compass - h);
-          S.yawFix = S.yawFix == null ? d : S.yawFix + norm180(d - S.yawFix) * (1 - Math.exp(-dt / 0.7));
-        }
+      // where north is, as a turn added to the gyro: the compass's say, settled quickly at first and then smoothed hard, so
+      // its jitter doesn't wobble the stalls. Once lined up on things on the ground, the compass is ignored (the gyro holds it).
+      let d = null;
+      if (ori.kind === 'ios' && ori.compass != null) { const h = headingOf(qDev); if (h != null && !(ori.compassAcc < 0)) d = norm180(ori.compass - h); }
+      else if (ori.kind === 'abs') d = ori.yawGap || 0;
+      if (d != null && !S.locked) {
+        const now = performance.now();
+        if (S.fixT == null) { S.fixT = now; S.yawFix = d; }
+        else S.yawFix += norm180(d - S.yawFix) * (1 - Math.exp(-dt / (now - S.fixT < 2500 ? 0.2 : 2.5)));
       } else if (S.yawFix == null) S.yawFix = 0;
       const north = (S.yawFix || 0) + (ori.kind === 'rel' ? 0 : decl);       // phone compasses read magnetic north
       qYaw.setFromAxisAngle(Yax, -north * DEG);
@@ -287,8 +293,19 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     else if (S.pose === 'practice') base = [...S.practice.p0];
     else if (S.pose === 'manual') base = [...S.manual];
     S.base = base;
+    // lined up (organisers): standing still, the lines stay exactly where they are, whatever the GPS does; walking, they
+    // follow the GPS as before. If the GPS has wandered well away meanwhile, let go and say so.
+    if (base && S.pose === 'real' && S.hold && S.prevBase && steps.state === 'still' && !(gps.raw && gps.raw.speed > 0.6)) {
+      const dx = base[0] - S.prevBase[0], dy = base[1] - S.prevBase[1];
+      S.cal.off[0] -= dx; S.cal.off[1] -= dy; S.drift[0] += dx; S.drift[1] += dy;
+      if (Math.hypot(S.drift[0], S.drift[1]) > Math.max(15, 3 * (gps.acc || 5))) {
+        S.hold = S.lined = S.locked = false; S.drift = [0, 0];
+        say('The GPS has moved a fair way since you calibrated. Tap <b>Calibrate</b> and mark pegs or line ends again.', 9000);
+      }
+    }
+    S.prevBase = base ? [...base] : null;
     if (base) {
-      want.set(base[0] + S.cal.off[0], EYE, -(base[1] + S.cal.off[1]));
+      want.set(base[0] + S.cal.off[0], S.eye, -(base[1] + S.cal.off[1]));
       if (!S.placed) { camera.position.copy(want); S.placed = true; } else camera.position.lerp(want, 1 - Math.exp(-dt / 0.4));
     }
   }
@@ -341,6 +358,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     }
     if (S.pose === 'practice') { gpsChip.textContent = 'Practice'; gpsChip.dataset.q = 'ok'; }
     else if (S.pose === 'manual') { gpsChip.textContent = 'Set by hand'; gpsChip.dataset.q = 'ok'; }
+    else if (S.lined && gps.raw && gps.raw.acc <= GOOD) { gpsChip.textContent = 'Calibrated'; gpsChip.dataset.q = 'good'; }
     else if (gps.raw) { const a = gps.raw.acc; gpsChip.textContent = `GPS ±${Math.round(a)} m`; gpsChip.dataset.q = a <= 6 ? 'good' : a <= GOOD ? 'ok' : 'poor'; }
     weak.hidden = !(S.pose === 'real' && (!gps.raw || gps.raw.acc > GOOD || now - gps.raw.t > 20000));
     if (now - miniT > 260 && !mini.hidden) {
@@ -358,7 +376,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (S.closed) return;
     raf = requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
-    if (S.mode === 'ar') { decide(); poseAR(dt); } else pose3D(dt);
+    if (S.mode === 'ar') { decide(); poseAR(dt); drawRings(now); } else pose3D(dt);
     world.update(S.calm ? 0 : now / 1000, camera);
     if (S.mode === 'ar' && S.pose === 'wait') renderer.clear(); else renderer.render(world.scene, camera);
     hud(now);
@@ -401,6 +419,137 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     }
     S.cal.trim += dd;
   }
+
+  // ---------- Line it up on things you can see: aim the + at a peg, a line end or a tick on the grass and tap Mark.
+  // The first one moves you so it sits right where you aimed. A second, a few metres away, also turns you and, from how far
+  // apart the two looked, sets how high you hold the phone. A third makes it a best fit and says how well they agree. Pegs
+  // and ticks sit a few metres apart, about as far as the GPS can be out, so when more than one could be it, you tap the one.
+  const known = (() => {
+    const out = [], near = (list, en) => list.find((k) => Math.hypot(k.en[0] - en[0], k.en[1] - en[1]) < 0.4);
+    // name: for the list; ref: the same, inside a sentence. The first name for a spot wins (a marker, then a peg, then a tick)
+    const add = (en, name, ref) => { if (!near(out, en)) out.push({ en, name, ref: ref || `the ${name.charAt(0).toLowerCase()}${name.slice(1)}` }); };
+    for (const f of model.site.fixed || []) add(model.toEN(f.u, f.v), f.label);
+    for (const p of model.site.pegs || []) add(model.toEN(p.u, p.v), `Peg ${p.id}`, `peg ${p.id}`);
+    const ticks = [];
+    for (const s of model.stalls) {
+      if (s.est) continue;                                                                // a best guess isn't painted yet
+      for (const c of [s.corners[0], s.corners[1]]) { const en = model.toEN(...c), t = near(ticks, en); if (t) t.ids.push(s.id); else ticks.push({ en, ids: [s.id] }); }
+    }
+    for (const t of ticks) { const ids = t.ids.sort((a, b) => a - b); add(t.en, ids.length > 1 ? `Tick between sites ${ids[0]} and ${ids[1]}` : `Line end at site ${ids[0]}`); }
+    return out;
+  })();
+  const M = { marks: [], pending: null, flash: null, before: null };
+  const fmtM = (d) => (d < 9.95 ? `${d.toFixed(1)} m` : `${Math.round(d)} m`);
+  // where the + in the middle of the screen meets the ground
+  function aimAt() {
+    camera.updateMatrixWorld();
+    ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+    if (!ray.ray.intersectPlane(ground, hitV)) return null;
+    return Math.hypot(hitV.x - camera.position.x, hitV.z - camera.position.z) > 40 ? null : [hitV.x, -hitV.z];
+  }
+  // the best turn, stretch and shift taking where things were seen (o) to where they are (t), east/north metres. th is
+  // anticlockwise. Two is exact; three or more is a least-squares fit, and err says how well they agree.
+  function fitN(pairs) {
+    const n = pairs.length; let oe = 0, on = 0, te = 0, tn = 0;
+    for (const p of pairs) { oe += p.o[0] / n; on += p.o[1] / n; te += p.t[0] / n; tn += p.t[1] / n; }
+    let a = 0, b = 0, q = 0;
+    for (const p of pairs) { const u0 = p.o[0] - oe, u1 = p.o[1] - on, v0 = p.t[0] - te, v1 = p.t[1] - tn; a += u0 * v0 + u1 * v1; b += u0 * v1 - u1 * v0; q += u0 * u0 + u1 * u1; }
+    const th = Math.atan2(b, a); let sc = q ? Math.hypot(a, b) / q : 1; if (!(sc > 0.75 && sc < 1.35)) sc = 1;
+    const c = Math.cos(th), sn = Math.sin(th), to = (p) => [te + sc * ((p[0] - oe) * c - (p[1] - on) * sn), tn + sc * ((p[0] - oe) * sn + (p[1] - on) * c)];
+    let err = 0; for (const p of pairs) { const r = to(p.o); err = Math.max(err, Math.hypot(r[0] - p.t[0], r[1] - p.t[1])); }
+    return { th, sc, to, err };
+  }
+  const calSave = () => { if (S.pose === 'real') store.set(calKey, { ...S.cal, eye: S.eye, t: Date.now() }, true); };
+  function apply(f, C) {
+    const [e, n] = f.to(C);
+    S.cal.off = [e - S.base[0], n - S.base[1]];
+    if (f.th) { S.cal.trim -= f.th / DEG; S.locked = true; }
+    if (f.sc !== 1) S.eye = clamp(S.eye * f.sc, 0.9, 2);
+    S.placed = false; S.hold = true; S.drift = [0, 0]; calSave();
+  }
+  function refuse(note) {
+    const b = M.before; M.marks = []; M.pending = null; M.before = null;
+    if (b) { S.cal = b.cal; S.eye = b.eye; S.hold = b.hold; S.lined = b.lined; S.locked = b.locked; S.placed = false; calSave(); }
+    calNote(note); pickList();
+  }
+  function mark() {
+    if (!S.base) { calNote('Waiting for GPS. Or tap <b>Fix my spot</b> and tap where you are on the map first.'); return; }
+    const hit = aimAt();
+    if (!hit) { calNote('Aim the + down at the ground, right on a peg, a line end or a tick.'); return; }
+    if (!M.marks.length) M.before = { cal: { trim: S.cal.trim, off: [...S.cal.off] }, eye: S.eye, hold: S.hold, lined: S.lined, locked: S.locked };
+    S.hold = true; S.drift = [0, 0];                                                     // stay put while marking
+    const R = M.marks.length ? 4 : clamp((gps.acc || 5) * 2, 6, 25);
+    const c = known.map((k) => ({ k, d: Math.hypot(k.en[0] - hit[0], k.en[1] - hit[1]) }))
+      .filter((q) => q.d <= R && !M.marks.some((m) => m.k === q.k)).sort((a, b) => a.d - b.d);
+    if (!c.length) { calNote(`There's no peg, line end or tick on the map within ${Math.round(R)} m of where you aimed. Try another one.`); return; }
+    if (c.length === 1) { pair(hit, c[0].k); return; }
+    M.pending = { o: hit, cands: c.slice(0, 5) };
+    calNote('Which one did you aim at? Tap it on the screen (they\'re ringed in yellow), or pick it here.'); pickList();
+  }
+  function pair(o, k) {
+    M.pending = null; pickList();
+    const C = [camera.position.x, -camera.position.z];
+    M.marks.push({ o: [...o], k });
+    if (M.marks.length === 1) {
+      const de = k.en[0] - o[0], dn = k.en[1] - o[1];
+      apply({ th: 0, sc: 1, to: (p) => [p[0] + de, p[1] + dn] }, C); M.marks[0].o = [...k.en];
+      M.flash = { at: performance.now(), ks: [k] };
+      calNote(`Moved ${fmtM(Math.hypot(de, dn))} to ${esc(k.ref)}. Now mark a second one, at least 3 m away, to set which way you're facing.`);
+      return;
+    }
+    const last = M.marks[M.marks.length - 1];
+    if (M.marks.slice(0, -1).some((m) => Math.hypot(m.k.en[0] - last.k.en[0], m.k.en[1] - last.k.en[1]) < 2.5)) { M.marks.pop(); calNote("That's too close to one you've marked. Mark one at least 3 m away."); return; }
+    const f = fitN(M.marks.map((m) => ({ o: m.o, t: m.k.en })));
+    if (Math.abs(f.th / DEG) > 40) { refuse("Those don't fit together. Tap <b>Mark</b> to start again with other ones."); return; }
+    apply(f, C); S.lined = true;
+    for (const m of M.marks) m.o = f.to(m.o);
+    M.flash = { at: performance.now(), ks: M.marks.map((m) => m.k) };
+    const how = `Turned ${Math.abs(f.th / DEG).toFixed(1)}°${Math.abs(f.sc - 1) > 0.03 ? `, phone height ${S.eye.toFixed(2)}\u00a0m` : ''}.`;
+    if (M.marks.length === 2) calNote(`Calibrated on two. ${how} For an even closer fit, mark a third one away from the other two. Or tap <b>Done</b>.`);
+    else calNote(f.err > 1.5 ? `Calibrated on ${M.marks.length}, but they disagree by up to ${fmtM(f.err)}: one may not be where the map has it. Tap <b>Start over</b> and use others if the lines look off.`
+      : `Calibrated on ${M.marks.length}, agreeing to within ${fmtM(f.err)}. ${how} The lines stay put while you stand still. Tap <b>Done</b>.`);
+    if (M.marks.length >= 3) { M.marks = []; M.before = null; }
+  }
+  function side(o, k) {
+    const h = S.heading * DEG, fe = Math.sin(h), fn = Math.cos(h), e = k.en[0] - o[0], n = k.en[1] - o[1], d = Math.hypot(e, n), r = e * fn - n * fe, f = e * fe + n * fn;
+    return d < 0.5 ? 'right where you aimed' : `${fmtM(d)} ${Math.abs(r) >= Math.abs(f) ? (r > 0 ? 'right' : 'left') : f > 0 ? 'beyond' : 'nearer you'}`;
+  }
+  function pickList() {
+    const box = sheet.querySelector('.v-pick'); if (!box) return;
+    box.hidden = !M.pending;
+    const hint = sheet.querySelector('.v-pivot'); if (hint) hint.hidden = !!M.pending;     // a shorter sheet while asking, so the rings show
+    box.innerHTML = M.pending ? M.pending.cands.map((q, i) => `<button type="button" data-pick="${i}"><span>${esc(q.k.name)}</span><b>${esc(side(M.pending.o, q.k))}</b></button>`).join('') : '';
+  }
+  function calNote(html) { const p = sheet.querySelector('.v-cal'); if (p) p.innerHTML = html; }
+  // a tap on the camera while it's asking: the ringed one nearest the tap
+  function tapPick(x, y) {
+    const r = el.getBoundingClientRect(); let best = null;
+    camera.updateMatrixWorld();
+    for (const q of M.pending.cands) {
+      const v = new THREE.Vector3(q.k.en[0], 0, -q.k.en[1]).project(camera); if (v.z > 1) continue;
+      const g = Math.hypot(r.left + ((v.x + 1) / 2) * r.width - x, r.top + ((1 - v.y) / 2) * r.height - y);
+      if (g < 48 && (!best || g < best.g)) best = { g, k: q.k };
+    }
+    if (best) pair(M.pending.o, best.k); else calNote('Tap one of the ones ringed in yellow, or pick it from the list.');
+  }
+  // rings on the ground while marking: yellow for the ones it could be, white where you aimed, green for the ones marked
+  const rings = [];
+  function ringAt(i, en, color, r) {
+    let m = rings[i];
+    if (!m) {
+      const g = new THREE.RingGeometry(0.72, 1, 40); g.rotateX(-Math.PI / 2);
+      m = rings[i] = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide }));
+      m.renderOrder = 6;
+    }
+    if (world && m.parent !== world.scene) world.scene.add(m);
+    m.material.color.setHex(color); m.scale.setScalar(r); m.position.set(en[0], 0.07, -en[1]); m.visible = true;
+  }
+  function drawRings(now) {
+    let i = 0;
+    if (S.lining && M.pending) { ringAt(i++, M.pending.o, 0xffffff, 0.22); for (const q of M.pending.cands) ringAt(i++, q.k.en, 0xffd21f, 0.5); }
+    else if (M.flash && now - M.flash.at < 4000) for (const k of M.flash.ks) ringAt(i++, k.en, 0x51d07a, 0.45);
+    for (; i < rings.length; i++) rings[i].visible = false;
+  }
   let downAt = 0, downXY = [0, 0];
   drag.addEventListener('pointerdown', (e) => { downAt = performance.now(); downXY = [e.clientX, e.clientY]; drag.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, [e.clientX, e.clientY]); axis = null; travelled = 0; S.orbit.auto = false; S.orbit.vy = S.orbit.vp = 0; lastMove = performance.now(); });
   drag.addEventListener('pointermove', (e) => {
@@ -417,8 +566,9 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     } else if (S.lining) {
       travelled += Math.abs(dx) + Math.abs(dy);
       if (!axis && travelled > 10) axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
-      if (axis === 'x') turnBy(-dx * hfov() / el.clientWidth);
+      if (axis === 'x') { turnBy(-dx * hfov() / el.clientWidth); S.locked = true; }
       if (axis === 'y') { const h = S.heading * DEG; S.cal.off[0] += Math.sin(h) * dy * 0.03; S.cal.off[1] += Math.cos(h) * dy * 0.03; }
+      if (axis) { S.hold = true; S.drift = [0, 0]; }
     } else if (!ori.kind) {
       S.look.yaw -= dx * hfov() / el.clientWidth; S.look.pitch = clamp(S.look.pitch + dy * 0.12, -80, 80);
     }
@@ -426,19 +576,30 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   });
   const lift = (e) => {
     ptrs.delete(e.pointerId);
-    if (S.lining && !ptrs.size && travelled < 8 && performance.now() - downAt < 450 && e.type === 'pointerup') setPivot(downXY[0], downXY[1]); if (performance.now() - lastMove > 70 || ptrs.size) S.orbit.vy = S.orbit.vp = 0; if (S.lining && S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true); };
+    if (S.lining && !ptrs.size && travelled < 8 && performance.now() - downAt < 450 && e.type === 'pointerup') { if (M.pending) tapPick(downXY[0], downXY[1]); else setPivot(downXY[0], downXY[1]); } if (performance.now() - lastMove > 70 || ptrs.size) S.orbit.vy = S.orbit.vp = 0; if (S.lining) calSave(); };
   drag.addEventListener('pointerup', lift); drag.addEventListener('pointercancel', lift);
   drag.addEventListener('wheel', (e) => { if (S.mode === '3d') { e.preventDefault(); S.orbit.auto = false; S.orbit.dist = clamp(S.orbit.dist * Math.exp(e.deltaY * 0.0012), 5, 70); } }, { passive: false });
 
   // ---------- sheets
   function openLine() {
-    S.lining = true; el.classList.add('lining');
-    sheet.innerHTML = `<h2>Line it up</h2>
-      <p>Tap where the pink and painted lines meet to pin that spot. Drag sideways to turn around it, or up and down to slide.</p>
-      <p class="v-pivot">${S.pivot ? 'Pinned. Drag sideways to turn.' : 'Not pinned yet, so the lines turn around you.'}</p>
-      <div class="v-row"><button class="btn" type="button" data-s="reset">Start over</button><button class="btn btn-primary" type="button" data-s="done">Keep this</button></div>`;
+    S.lining = true; el.classList.add('lining'); M.marks = []; M.pending = null; M.before = null;
+    sheet.innerHTML = `<h2>Calibrate</h2>
+      <p class="v-cal" aria-live="polite"></p>
+      <div class="v-pick" role="group" aria-label="Which one you aimed at" hidden></div>
+      <div class="v-row one"><button class="btn btn-primary" type="button" data-s="mark">Mark</button></div>
+      <div class="v-row"><button class="btn" type="button" data-s="reset">Start over</button><button class="btn" type="button" data-s="done">Done</button></div>
+      <p class="v-pivot">${S.pivot ? 'Pinned. Drag sideways to turn.' : 'Or by hand: tap a spot to pin it, then drag sideways to turn, or up and down to slide.'}</p>`;
     sheet.hidden = false; sheet.classList.add('low');
-    sheet.querySelector('[data-s="reset"]').onclick = () => { S.cal = { trim: 0, off: [0, 0] }; S.placed = false; store.del(calKey, true); clearPivot(); sheet.querySelector('.v-pivot').textContent = 'Not pinned yet, so the lines turn around you.'; };
+    calNote(S.lined ? 'Calibrated. To do it again, aim the + at a peg, a line end or a tick and tap <b>Mark</b>.'
+      : 'Aim the + at a peg, a line end or a tick you can see on the grass, then tap <b>Mark</b>. Do 2 or 3, a few metres apart.');
+    sheet.querySelector('[data-s="mark"]').onclick = mark;
+    sheet.querySelector('.v-pick').onclick = (e) => { const b = e.target.closest('[data-pick]'); if (b && M.pending) { const q = M.pending.cands[+b.dataset.pick]; if (q) pair(M.pending.o, q.k); } };
+    sheet.querySelector('[data-s="reset"]').onclick = () => {
+      S.cal = { trim: 0, off: [0, 0] }; S.eye = EYE; S.placed = false; S.hold = S.lined = S.locked = false; S.drift = [0, 0];
+      M.marks = []; M.pending = null; M.before = null; pickList(); store.del(calKey, true); clearPivot();
+      calNote('Back to plain GPS and compass. Aim the + at a peg, a line end or a tick and tap <b>Mark</b>.');
+      sheet.querySelector('.v-pivot').textContent = 'Or by hand: tap a spot to pin it, then drag sideways to turn, or up and down to slide.';
+    };
     sheet.querySelector('[data-s="done"]').onclick = closeSheet;
   }
   function openSpot() {
@@ -460,15 +621,15 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       if (S.pose === 'wait' || S.pose === 'manual') {
         S.manual = [e, n]; S.cal.off = [0, 0]; S.pose = 'manual'; S.placed = false; mini.hidden = false; done.disabled = false;
       } else if (S.base) {
-        S.cal.off = [e - S.base[0], n - S.base[1]]; S.placed = false;
-        if (S.pose === 'real') store.set(calKey, { ...S.cal, t: Date.now() }, true);
+        S.cal.off = [e - S.base[0], n - S.base[1]]; S.placed = false; S.hold = true; S.drift = [0, 0];
+        calSave();
       } else return;
       spotMap.set({ user: { u: tu, v: tv, heading: S.heading - (model.geoCfg.bearing || 0) } });
     };
     done.onclick = () => { closeSheet(); if (S.pose === 'manual' && !store.get(tipsKey)) coach(); };
   }
   function closeSheet() {
-    if (S.lining) clearPivot();
+    if (S.lining) { clearPivot(); M.pending = null; if (M.marks.length === 1) M.marks = []; }
     sheet.hidden = true; sheet.className = 'v-sheet'; S.lining = false; el.classList.remove('lining');
     if (spotMap) { spotMap.destroy(); spotMap = null; }
   }
@@ -509,6 +670,10 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   startAR(perms || grabPermissions());
   raf = requestAnimationFrame(frame);
   $('.v-close').focus({ preventScroll: true });
-  window.__viewer = { S, admin, setPivot, turnBy, get examples() { return examples; }, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
+  window.__viewer = { S, admin, setPivot, turnBy, known, steps, mark, aimAt, asking: () => !!M.pending,
+    // tests: mark as if the + had landed on o (east/north), then pick the candidate nearest t if it asks
+    markSeen(o, t) { const keep = aimAt; aimAt = () => [...o]; try { mark(); } finally { aimAt = keep; }
+      if (M.pending && t) { const q = M.pending.cands.slice().sort((a, b) => Math.hypot(a.k.en[0] - t[0], a.k.en[1] - t[1]) - Math.hypot(b.k.en[0] - t[0], b.k.en[1] - t[1]))[0]; pair(M.pending.o, q.k); } },
+    note: () => (sheet.querySelector('.v-cal') || {}).textContent, get examples() { return examples; }, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
   return { close };
 }

@@ -437,7 +437,7 @@ function organiserView() {
       <h2>Mark out the lines</h2>
       <p>A camera view for painting: it shows every row line, the tick at each site boundary, the pegs and the site numbers on the grass.</p>
       <button class="btn btn-primary btn-big btn-full" type="button" data-act="paint">${icon('camera')}<span>Open the line marking camera</span></button>
-      <p class="fine">Phone GPS is good to a metre or so straight after you fix your spot at a peg, then drifts. Check against the pegs as you go.</p>
+      <p class="fine">If the pink lines look off, tap Calibrate in the camera and mark 2 or 3 pegs, line ends or ticks you can see: that sets where you are, which way you face and how high you hold the phone. Off everywhere, every time? Calibrate this phone for today first (above). GPS drifts as you walk, so calibrate again in the camera every 30 m or so.</p>
     </section>` : ''}
     <section>
       <h2>Send a stallholder their site</h2>
@@ -475,7 +475,7 @@ function organiserView() {
     </details></section>
     <section>
       <details class="fold"><summary><h2>Admin tools on this phone</h2><span class="chev" aria-hidden="true"></span></summary>
-      <p>${store.get('admin') ? 'On. This phone has the organiser tools above: the line marking camera (with Fix my spot and Line it up), the 3D walk and publishing.' : 'Off. Turn this on to unlock the line marking camera, the 3D walk and publishing on this phone.'}</p>
+      <p>${store.get('admin') ? 'On. This phone has the organiser tools above: the line marking camera (with Fix my spot and Calibrate), the 3D walk and publishing.' : 'Off. Turn this on to unlock the line marking camera, the 3D walk and publishing on this phone.'}</p>
       <button class="btn${store.get('admin') ? '' : ' btn-primary'}" type="button" id="adm">${store.get('admin') ? 'Turn admin tools off' : 'Turn admin tools on'}</button>
     </details></section>
     ${store.get('admin') ? `<section id="pub">

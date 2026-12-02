@@ -18,7 +18,8 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     <video class="v-cam" playsinline muted autoplay></video>
     <canvas class="v-gl"></canvas>
     <div class="v-drag"></div>
-    <div class="v-aim" aria-hidden="true"></div>
+    <div class="v-aim" aria-hidden="true"><i></i><span>Put this on a real peg or tick</span></div>
+    <div class="v-badges" role="group" aria-label="Which one it is"></div>
     <div class="v-top">
       <button class="v-btn v-close" type="button">Close</button>
       <div class="v-title">${paint ? '<span class="v-name">Mark out the lines</span>' : `<span class="v-bay">${esc(stall.id)}</span><span class="v-name">${esc(stallTitle(stall))}</span>`}</div>
@@ -175,7 +176,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (S.asked) closeSheet();
     S.pose = 'real'; S.placed = false; mini.hidden = false;
     if (!store.get(tipsKey)) coach();
-    else if (admin && !S.calLoaded) say('Lines look off? Tap <b>Calibrate</b> and mark 2 or 3 pegs, line ends or ticks you can see.', 9000);
+    else if (admin && !S.calLoaded) say('Lines look off? Calibrate on 2 pegs or ticks you can see. <button class="v-go" type="button" data-go="cal">Calibrate</button>', 9000);
   }
   function decide() {
     if (S.pose !== 'wait' && S.pose !== 'manual') return;
@@ -377,6 +378,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min((now - last) / 1000, 0.1); last = now;
     if (S.mode === 'ar') { decide(); poseAR(dt); drawRings(now); } else pose3D(dt);
+    if (M.pending) placeBadges();
     world.update(S.calm ? 0 : now / 1000, camera);
     if (S.mode === 'ar' && S.pose === 'wait') renderer.clear(); else renderer.render(world.scene, camera);
     hud(now);
@@ -438,12 +440,19 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     for (const t of ticks) { const ids = t.ids.sort((a, b) => a - b); add(t.en, ids.length > 1 ? `Tick between sites ${ids[0]} and ${ids[1]}` : `Line end at site ${ids[0]}`); }
     return out;
   })();
-  const M = { marks: [], pending: null, flash: null, before: null };
+  const M = { marks: [], pending: null, flash: null, before: null, note: null, done: 0 };   // note: { h, p, warn }: what just happened
   const fmtM = (d) => (d < 9.95 ? `${d.toFixed(1)} m` : `${Math.round(d)} m`);
-  // where the + in the middle of the screen meets the ground
+  // where the + meets the ground. Calibrating, the + sits in the middle of the camera you can see (below the top bar, above the sheet)
+  const aimRow = () => {
+    const H = el.clientHeight; if (!S.lining || sheet.hidden) return H / 2;
+    const r = el.getBoundingClientRect(), t = $('.v-top').getBoundingClientRect().bottom - r.top, b = sheet.getBoundingClientRect().top - r.top;
+    return Math.max(t + 40, Math.min(H / 2, (t + b) / 2));
+  };
+  let aimLast = -1;
+  function placeAim() { const y = Math.round(aimRow()); if (y !== aimLast) { aimLast = y; $('.v-aim').style.top = `${y}px`; } }
   function aimAt() {
     camera.updateMatrixWorld();
-    ray.setFromCamera(new THREE.Vector2(0, 0), camera);
+    ray.setFromCamera(new THREE.Vector2(0, 1 - (2 * aimRow()) / (el.clientHeight || 1)), camera);
     if (!ray.ray.intersectPlane(ground, hitV)) return null;
     return Math.hypot(hitV.x - camera.position.x, hitV.z - camera.position.z) > 40 ? null : [hitV.x, -hitV.z];
   }
@@ -470,58 +479,95 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   function refuse(note) {
     const b = M.before; M.marks = []; M.pending = null; M.before = null;
     if (b) { S.cal = b.cal; S.eye = b.eye; S.hold = b.hold; S.lined = b.lined; S.locked = b.locked; S.placed = false; calSave(); }
-    calNote(note); pickList();
+    M.note = note; pickList(); calRender();
   }
   function mark() {
-    if (!S.base) { calNote('Waiting for GPS. Or tap <b>Fix my spot</b> and tap where you are on the map first.'); return; }
+    if (!S.base) { M.note = { h: 'Waiting for GPS', p: 'Stand still in the open for a moment. Or tap Fix my spot and tap where you are on the map.', warn: true }; calRender(); return; }
     const hit = aimAt();
-    if (!hit) { calNote('Aim the + down at the ground, right on a peg, a line end or a tick.'); return; }
+    if (!hit) { M.note = { h: 'Point the + at the ground', p: 'Tilt the phone down so the + sits right on a peg, a line end or a tick.', warn: true }; calRender(); return; }
     if (!M.marks.length) M.before = { cal: { trim: S.cal.trim, off: [...S.cal.off] }, eye: S.eye, hold: S.hold, lined: S.lined, locked: S.locked };
     S.hold = true; S.drift = [0, 0];                                                     // stay put while marking
     const R = M.marks.length ? 4 : clamp((gps.acc || 5) * 2, 6, 25);
     const c = known.map((k) => ({ k, d: Math.hypot(k.en[0] - hit[0], k.en[1] - hit[1]) }))
       .filter((q) => q.d <= R && !M.marks.some((m) => m.k === q.k)).sort((a, b) => a.d - b.d);
-    if (!c.length) { calNote(`There's no peg, line end or tick on the map within ${Math.round(R)} m of where you aimed. Try another one.`); return; }
+    if (!c.length) { M.note = { h: 'Nothing on the map there', p: `No peg, line end or tick within ${Math.round(R)} m of the +. Try another one.`, warn: true }; calRender(); return; }
     if (c.length === 1) { pair(hit, c[0].k); return; }
-    M.pending = { o: hit, cands: c.slice(0, 5) };
-    calNote('Which one did you aim at? Tap it on the screen (they\'re ringed in yellow), or pick it here.'); pickList();
+    M.pending = { o: hit, cands: c.slice(0, 4) }; M.note = null;
+    pickList(); calRender();
   }
   function pair(o, k) {
-    M.pending = null; pickList();
+    M.pending = null; pickList(); aimOk();
     const C = [camera.position.x, -camera.position.z];
     M.marks.push({ o: [...o], k });
     if (M.marks.length === 1) {
       const de = k.en[0] - o[0], dn = k.en[1] - o[1];
       apply({ th: 0, sc: 1, to: (p) => [p[0] + de, p[1] + dn] }, C); M.marks[0].o = [...k.en];
       M.flash = { at: performance.now(), ks: [k] };
-      calNote(`Moved ${fmtM(Math.hypot(de, dn))} to ${esc(k.ref)}. Now mark a second one, at least 3 m away, to set which way you're facing.`);
+      M.note = { h: 'Now a second one', p: `Got ${k.ref}. Now one at least 3 m away.` }; calRender();
       return;
     }
     const last = M.marks[M.marks.length - 1];
-    if (M.marks.slice(0, -1).some((m) => Math.hypot(m.k.en[0] - last.k.en[0], m.k.en[1] - last.k.en[1]) < 2.5)) { M.marks.pop(); calNote("That's too close to one you've marked. Mark one at least 3 m away."); return; }
+    if (M.marks.slice(0, -1).some((m) => Math.hypot(m.k.en[0] - last.k.en[0], m.k.en[1] - last.k.en[1]) < 2.5)) { M.marks.pop(); M.note = { h: 'Too close to the last one', p: 'Pick one at least 3 m from the one you marked.', warn: true }; calRender(); return; }
     const f = fitN(M.marks.map((m) => ({ o: m.o, t: m.k.en })));
-    if (Math.abs(f.th / DEG) > 40) { refuse("Those don't fit together. Tap <b>Mark</b> to start again with other ones."); return; }
+    if (Math.abs(f.th / DEG) > 40) { refuse({ h: "Those don't fit together", p: 'Start again with other ones.', warn: true }); return; }
     apply(f, C); S.lined = true;
     for (const m of M.marks) m.o = f.to(m.o);
     M.flash = { at: performance.now(), ks: M.marks.map((m) => m.k) };
-    const how = `Turned ${Math.abs(f.th / DEG).toFixed(1)}°${Math.abs(f.sc - 1) > 0.03 ? `, phone height ${S.eye.toFixed(2)}\u00a0m` : ''}.`;
-    if (M.marks.length === 2) calNote(`Calibrated on two. ${how} For an even closer fit, mark a third one away from the other two. Or tap <b>Done</b>.`);
-    else calNote(f.err > 1.5 ? `Calibrated on ${M.marks.length}, but they disagree by up to ${fmtM(f.err)}: one may not be where the map has it. Tap <b>Start over</b> and use others if the lines look off.`
-      : `Calibrated on ${M.marks.length}, agreeing to within ${fmtM(f.err)}. ${how} The lines stay put while you stand still. Tap <b>Done</b>.`);
+    M.done = M.marks.length;
+    if (M.marks.length === 2) M.note = { h: 'Calibrated ✓', p: 'A third one, away from the other two, makes it even closer. Or tap Done.' };
+    else M.note = f.err > 1.5 ? { h: 'Calibrated, roughly', p: `The ${M.marks.length} disagree by up to ${fmtM(f.err)}: one may not be where the map has it. Start again with others if the lines look off.`, warn: true }
+      : { h: 'Calibrated ✓', p: `The ${M.marks.length} agree to within ${fmtM(f.err)}. The lines stay put while you stand still.` };
     if (M.marks.length >= 3) { M.marks = []; M.before = null; }
+    calRender();
   }
   function side(o, k) {
     const h = S.heading * DEG, fe = Math.sin(h), fn = Math.cos(h), e = k.en[0] - o[0], n = k.en[1] - o[1], d = Math.hypot(e, n), r = e * fn - n * fe, f = e * fe + n * fn;
-    return d < 0.5 ? 'right where you aimed' : `${fmtM(d)} ${Math.abs(r) >= Math.abs(f) ? (r > 0 ? 'right' : 'left') : f > 0 ? 'beyond' : 'nearer you'}`;
+    return d < 0.5 ? 'right there' : `${fmtM(d)} ${Math.abs(r) >= Math.abs(f) ? (r > 0 ? 'right' : 'left') : f > 0 ? 'further' : 'nearer'}`;
   }
   function pickList() {
     const box = sheet.querySelector('.v-pick'); if (!box) return;
     box.hidden = !M.pending;
-    const hint = sheet.querySelector('.v-pivot'); if (hint) hint.hidden = !!M.pending;     // a shorter sheet while asking, so the rings show
-    box.innerHTML = M.pending ? M.pending.cands.map((q, i) => `<button type="button" data-pick="${i}"><span>${esc(q.k.name)}</span><b>${esc(side(M.pending.o, q.k))}</b></button>`).join('') : '';
+    box.innerHTML = M.pending ? M.pending.cands.map((q, i) => `<button type="button" data-pick="${i}" aria-label="${i + 1}: ${esc(q.k.name)}, ${esc(side(M.pending.o, q.k))}"><b>${i + 1}</b><span>${esc(q.k.name)}<small>${esc(side(M.pending.o, q.k))}</small></span></button>`).join('') : '';
+    badgeBox.innerHTML = M.pending ? M.pending.cands.map((q, i) => `<button type="button" data-pick="${i}" aria-label="It's ${esc(q.k.ref)}, number ${i + 1}">${i + 1}</button>`).join('') : '';
   }
-  function calNote(html) { const p = sheet.querySelector('.v-cal'); if (p) p.innerHTML = html; }
-  // a tap on the camera while it's asking: the ringed one nearest the tap
+  // the sheet says one thing at a time: a heading for what to do next, a line under it, dots for how many are marked (two, and a
+  // hollow third for extra), and one main button
+  function calRender() {
+    const H = sheet.querySelector('.v-calH'); if (!H) return;
+    let h, p, warn = false;
+    if (M.pending) { h = 'Which one is it?'; p = 'A few are drawn near there. Tap its number on the camera, or here.'; }
+    else if (M.note) ({ h, p, warn = false } = M.note);
+    else if (S.lined) { h = 'Calibrated ✓'; p = 'The lines stay put while you stand still. To redo it, point the + at another peg or tick.'; }
+    else if (M.marks.length === 1) { h = 'Now a second one'; p = 'At least 3 m from the first.'; }
+    else { h = 'Point the + at a peg'; p = 'Or a line end or a tick you can see on the grass. Stand still while you mark.'; }
+    H.textContent = h; const P = sheet.querySelector('.v-cal'); P.textContent = p; P.classList.toggle('bad', warn);
+    const n = S.lined && !M.marks.length && !M.pending ? Math.max(2, M.done) : M.marks.length;
+    const dots = sheet.querySelector('.v-dots');
+    dots.innerHTML = [0, 1, 2].map((i) => `<i class="${i < n ? 'on' : ''}${i === 2 ? ' opt' : ''}"></i>`).join('');
+    dots.setAttribute('aria-label', `${Math.min(n, 3)} of 2 marked${n > 2 ? ', and a third' : ''}`);
+    const lined = S.lined && !M.pending, mk = sheet.querySelector('[data-s="mark"]');
+    mk.hidden = !!M.pending; mk.classList.toggle('btn-primary', !lined); mk.textContent = lined && M.marks.length === 2 ? 'Mark a 3rd one' : 'Mark this spot';
+    sheet.querySelector('[data-s="finish"]').hidden = !lined; sheet.querySelector('[data-s="close"]').hidden = lined;
+    el.classList.toggle('asking', !!M.pending);
+    placeAim();
+  }
+  // the + flashes green with a tick when one is marked
+  let aimOkT = 0;
+  function aimOk() { const a = $('.v-aim'); a.classList.add('ok'); clearTimeout(aimOkT); aimOkT = setTimeout(() => a.classList.remove('ok'), 900); if (navigator.vibrate) navigator.vibrate(20); }
+  // numbers on the drawn ones it could be, kept over them as the view moves; tap one to say it's that one
+  const badgeBox = $('.v-badges');
+  function placeBadges() {
+    if (!M.pending || !S.lining) return;
+    const W = el.clientWidth, Hh = el.clientHeight; camera.updateMatrixWorld();
+    M.pending.cands.forEach((q, i) => {
+      const b = badgeBox.children[i]; if (!b) return;
+      const v = new THREE.Vector3(q.k.en[0], 0.1, -q.k.en[1]).project(camera), x = ((v.x + 1) / 2) * W, y = ((1 - v.y) / 2) * Hh;
+      b.style.display = v.z > 1 || x < 16 || x > W - 16 || y < 70 || y > Hh - 10 ? 'none' : '';
+      b.style.transform = `translate(${(x - 22).toFixed(1)}px, ${(y - 52).toFixed(1)}px)`;
+    });
+  }
+  badgeBox.addEventListener('click', (e) => { const b = e.target.closest('[data-pick]'); if (b && M.pending) { const q = M.pending.cands[+b.dataset.pick]; if (q) pair(M.pending.o, q.k); } });
+  // a tap on the camera while it's asking: the drawn one nearest the tap
   function tapPick(x, y) {
     const r = el.getBoundingClientRect(); let best = null;
     camera.updateMatrixWorld();
@@ -530,7 +576,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
       const g = Math.hypot(r.left + ((v.x + 1) / 2) * r.width - x, r.top + ((1 - v.y) / 2) * r.height - y);
       if (g < 48 && (!best || g < best.g)) best = { g, k: q.k };
     }
-    if (best) pair(M.pending.o, best.k); else calNote('Tap one of the ones ringed in yellow, or pick it from the list.');
+    if (best) pair(M.pending.o, best.k);
   }
   // rings on the ground while marking: yellow for the ones it could be, white where you aimed, green for the ones marked
   const rings = [];
@@ -581,26 +627,29 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
   drag.addEventListener('wheel', (e) => { if (S.mode === '3d') { e.preventDefault(); S.orbit.auto = false; S.orbit.dist = clamp(S.orbit.dist * Math.exp(e.deltaY * 0.0012), 5, 70); } }, { passive: false });
 
   // ---------- sheets
+  const HAND = 'Tap a spot on the camera to pin it, then drag sideways to turn, or up and down to slide.';
   function openLine() {
-    S.lining = true; el.classList.add('lining'); M.marks = []; M.pending = null; M.before = null;
-    sheet.innerHTML = `<h2>Calibrate</h2>
+    S.lining = true; el.classList.add('lining'); M.marks = []; M.pending = null; M.before = null; M.note = null; note.hidden = true;
+    sheet.innerHTML = `<div class="v-calTop"><span class="v-kick">Calibrate</span><span class="v-dots" role="img"></span>
+        <button class="v-chip" type="button" data-s="close">Close</button></div>
+      <h2 class="v-calH" aria-live="polite"></h2>
       <p class="v-cal" aria-live="polite"></p>
       <div class="v-pick" role="group" aria-label="Which one you aimed at" hidden></div>
-      <div class="v-row one"><button class="btn btn-primary" type="button" data-s="mark">Mark</button></div>
-      <div class="v-row"><button class="btn" type="button" data-s="reset">Start over</button><button class="btn" type="button" data-s="done">Done</button></div>
-      <p class="v-pivot">${S.pivot ? 'Pinned. Drag sideways to turn.' : 'Or by hand: tap a spot to pin it, then drag sideways to turn, or up and down to slide.'}</p>`;
+      <div class="v-row one"><button class="btn btn-primary" type="button" data-s="finish" hidden>Done</button><button class="btn btn-primary" type="button" data-s="mark">Mark this spot</button></div>
+      <div class="v-calFoot"><button class="v-link" type="button" data-s="hand" aria-expanded="false">Fine-tune by hand</button><button class="v-link" type="button" data-s="reset">Start again</button></div>
+      <p class="v-pivot" hidden>${S.pivot ? 'Pinned. Drag sideways to turn.' : HAND}</p>`;
     sheet.hidden = false; sheet.classList.add('low');
-    calNote(S.lined ? 'Calibrated. To do it again, aim the + at a peg, a line end or a tick and tap <b>Mark</b>.'
-      : 'Aim the + at a peg, a line end or a tick you can see on the grass, then tap <b>Mark</b>. Do 2 or 3, a few metres apart.');
     sheet.querySelector('[data-s="mark"]').onclick = mark;
     sheet.querySelector('.v-pick').onclick = (e) => { const b = e.target.closest('[data-pick]'); if (b && M.pending) { const q = M.pending.cands[+b.dataset.pick]; if (q) pair(M.pending.o, q.k); } };
+    sheet.querySelector('[data-s="hand"]').onclick = (e) => { const h = sheet.querySelector('.v-pivot'), open = h.hidden; h.hidden = !open; e.currentTarget.setAttribute('aria-expanded', String(open)); placeAim(); };
     sheet.querySelector('[data-s="reset"]').onclick = () => {
       S.cal = { trim: 0, off: [0, 0] }; S.eye = EYE; S.placed = false; S.hold = S.lined = S.locked = false; S.drift = [0, 0];
-      M.marks = []; M.pending = null; M.before = null; pickList(); store.del(calKey, true); clearPivot();
-      calNote('Back to plain GPS and compass. Aim the + at a peg, a line end or a tick and tap <b>Mark</b>.');
-      sheet.querySelector('.v-pivot').textContent = 'Or by hand: tap a spot to pin it, then drag sideways to turn, or up and down to slide.';
+      M.marks = []; M.pending = null; M.before = null; M.note = null; M.done = 0; pickList(); store.del(calKey, true); clearPivot();
+      sheet.querySelector('.v-pivot').textContent = HAND; calRender();
     };
-    sheet.querySelector('[data-s="done"]').onclick = closeSheet;
+    sheet.querySelector('[data-s="finish"]').onclick = closeSheet;
+    sheet.querySelector('[data-s="close"]').onclick = closeSheet;
+    calRender();
   }
   function openSpot() {
     const byHand = S.pose === 'wait' || S.pose === 'manual';
@@ -629,7 +678,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     done.onclick = () => { closeSheet(); if (S.pose === 'manual' && !store.get(tipsKey)) coach(); };
   }
   function closeSheet() {
-    if (S.lining) { clearPivot(); M.pending = null; if (M.marks.length === 1) M.marks = []; }
+    if (S.lining) { clearPivot(); M.pending = null; if (M.marks.length === 1) M.marks = []; badgeBox.innerHTML = ''; el.classList.remove('asking'); aimLast = -1; $('.v-aim').style.top = ''; }
     sheet.hidden = true; sheet.className = 'v-sheet'; S.lining = false; el.classList.remove('lining');
     if (spotMap) { spotMap.destroy(); spotMap = null; }
   }
@@ -641,6 +690,7 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     if (act.dataset.act === 'ex') { showExamples(!examples); store.set('examples', examples); }
   });
   mini.addEventListener('click', () => { if (admin) openSpot(); });
+  note.addEventListener('click', (e) => { if (e.target.closest('[data-go="cal"]')) { note.hidden = true; openLine(); } });
   function close() {
     if (S.closed) return; S.closed = true;
     cancelAnimationFrame(raf); stopSensors(); window.removeEventListener('resize', resize); document.removeEventListener('visibilitychange', wake_up);
@@ -674,6 +724,6 @@ export function openViewer(model, stall, mode, perms, hooks = {}) {
     // tests: mark as if the + had landed on o (east/north), then pick the candidate nearest t if it asks
     markSeen(o, t) { const keep = aimAt; aimAt = () => [...o]; try { mark(); } finally { aimAt = keep; }
       if (M.pending && t) { const q = M.pending.cands.slice().sort((a, b) => Math.hypot(a.k.en[0] - t[0], a.k.en[1] - t[1]) - Math.hypot(b.k.en[0] - t[0], b.k.en[1] - t[1]))[0]; pair(M.pending.o, q.k); } },
-    note: () => (sheet.querySelector('.v-cal') || {}).textContent, get examples() { return examples; }, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
+    note: () => `${(sheet.querySelector('.v-calH') || {}).textContent || ''} ${(sheet.querySelector('.v-cal') || {}).textContent || ''}`, get examples() { return examples; }, camera, gps, ori, model, stall, close, startPractice, get world() { return world; } };
   return { close };
 }

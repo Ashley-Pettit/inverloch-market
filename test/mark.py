@@ -67,21 +67,16 @@ try:
         check("Calibrate shows the + in the middle, clear of the sheet", aim_box["shown"] == "block" and abs(aim_box["x"] - 195) < 2 and aim_box["y"] < aim_box["sheetTop"] - 40, aim_box)
         hit = pg.evaluate("() => __viewer.aimAt()")
         cam = pg.evaluate("() => [__viewer.camera.position.x, -__viewer.camera.position.z]")
-        check("the + meets the ground about 5 m ahead (phone tipped 18 degrees down, held 1.55 m up)", hit and 4 < math.hypot(hit[0] - cam[0], hit[1] - cam[1]) < 6, (hit, cam))
+        check("the + meets the ground a few metres ahead (phone tipped 18 degrees down, the + moved up above the sheet)", hit and 4 < math.hypot(hit[0] - cam[0], hit[1] - cam[1]) < 15, (hit, cam))
         pg.click('[data-s="mark"]'); time.sleep(0.6)
-        ask = pg.evaluate("() => ({ asking: __viewer.asking(), list: [...document.querySelectorAll('.v-pick button')].map(b => b.textContent), note: __viewer.note() })")
-        check("several ticks near the +: it asks which one, with a list", ask["asking"] and len(ask["list"]) >= 2 and "Which one" in ask["note"], ask)
+        ask = pg.evaluate("() => ({ asking: __viewer.asking(), list: [...document.querySelectorAll('.v-pick button')].map(b => b.textContent), badges: document.querySelectorAll('.v-badges button').length, shown: [...document.querySelectorAll('.v-badges button')].filter(b => b.style.display !== 'none').length, note: __viewer.note() })")
+        check("several ticks near the +: it asks which one, with numbers on the camera and the same numbers in a list", ask["asking"] and len(ask["list"]) >= 2 and ask["badges"] == len(ask["list"]) and "Which one" in ask["note"], ask)
         pg.screenshot(path=f"{OUT}/mark_ask.png")
-        # tap the yellow ring of the second candidate on the camera
-        tgt = pg.evaluate("""() => { const v = __viewer; v.camera.updateMatrixWorld(); const list = [...document.querySelectorAll('.v-pick button')].map(b => b.textContent);
-            const r = document.querySelector('.v-sheet').getBoundingClientRect().top;
-            for (const k of v.known) { if (!list.some(t => t.startsWith(k.name))) continue; const p = new v.camera.position.constructor(k.en[0], 0, -k.en[1]).project(v.camera);
-              const x = (p.x + 1) / 2 * innerWidth, y = (1 - p.y) / 2 * innerHeight; if (p.z < 1 && y > 90 && y < r - 10 && x > 20 && x < innerWidth - 20) return { name: k.name, x, y, en: k.en }; } return null; }""")
-        if tgt:
-            tap(tgt["x"] + 5, tgt["y"] - 4); time.sleep(0.4)
-            s = state()
-            check("tapping a ringed one picks it: moved to it, one mark made", not pg.evaluate("() => __viewer.asking()") and "Moved" in s["note"] and "second" in s["note"], s)
-        else: check("a ringed candidate is on screen to tap", False, ask)
+        # tap a number on the camera if one's in view, otherwise one in the list
+        how = pg.evaluate("() => { const b = [...document.querySelectorAll('.v-badges button')].find(x => x.style.display !== 'none'); if (b) { b.click(); return 'camera'; } document.querySelector('.v-pick button').click(); return 'list'; }")
+        time.sleep(0.5); s = state()
+        check(f"tapping a number ({how}) marks it: one dot, asks for a second", not pg.evaluate("() => __viewer.asking()") and "second" in s["note"] and pg.evaluate("() => document.querySelectorAll('.v-dots i.on').length") == 1, s)
+        pg.screenshot(path=f"{OUT}/mark_second.png")
         pg.click('[data-s="reset"]'); time.sleep(1.5)
         s = state()
         check("Start over goes back to plain GPS and compass", not s["hold"] and not s["lined"] and s["eye"] == 1.55 and 2.5 < s["pos_err"] < 4, s)
@@ -101,7 +96,7 @@ try:
         for K in (K1, K2, K3):
             pg.evaluate("(a) => __viewer.markSeen(a[0], a[1])", [seen(K, (random.uniform(-0.2, 0.2), random.uniform(-0.2, 0.2))), K]); time.sleep(0.7)
         s3 = state()
-        check("three rough marks: within 0.5 m and 2 degrees, and it says they agree", s3["pos_err"] < 0.5 and abs(s3["head_err"]) < 2 and "agreeing to within" in s3["note"], s3)
+        check("three rough marks: within 0.5 m and 2 degrees, and it says they agree", s3["pos_err"] < 0.5 and abs(s3["head_err"]) < 2 and "agree to within" in s3["note"], s3)
 
         # ---- 4. standing still, the GPS wanders 3 m: the lines don't move. Walking, they follow the GPS again
         c0 = s3["cam"]
@@ -126,7 +121,7 @@ try:
         pg.evaluate("() => { clearInterval(window.__oriT); }")
 
         # ---- 6. Android with both gyro and compass events: compass jitter of +-6 degrees barely moves the view
-        pg.click('[data-s="done"]'); time.sleep(0.3); pg.click('.v-close'); time.sleep(0.5)
+        pg.evaluate("() => [...document.querySelectorAll('[data-s=finish], [data-s=close]')].find(b => !b.hidden).click()"); time.sleep(0.3); pg.click('.v-close'); time.sleep(0.5)
         pg.evaluate("() => sessionStorage.clear()")                              # (forget this session's calibration)
         pg.click('[data-act="paint"]'); pg.wait_for_selector(".viewer")
         pg.evaluate(f"""() => {{ window.__k = 0;

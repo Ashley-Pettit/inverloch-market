@@ -1,7 +1,37 @@
 # Inverloch Farmers Market stall finder
 
-A phone web app for stallholders at the Inverloch Lions Community Farmers Market (The Glade, Inverloch).
-Pick a site number, see it on the site map or through the phone camera with the stalls drawn over the real ground.
+For stallholders at the Inverloch Lions Community Farmers Market at The Glade. Pick your site number and your phone shows you where to set up.
+
+## Get started
+
+There's nothing to install.
+
+1. [Open the stall finder](https://ashley-pettit.github.io/inverloch-market/) on your phone.
+2. Pick your site number.
+3. Look at it on the map, or use the camera to see the stalls drawn over the real ground.
+
+Say yes when it asks for your location and camera, or it can't point you the right way. Nothing is recorded or uploaded.
+
+It can be a few metres out, because that's as good as phone GPS gets. If you're not sure, check with the market organisers.
+
+**Want it on your phone like a normal app?** Open the link on your phone. On iPhone, tap **Share**, then **Add to Home Screen**. On Android, open the browser menu and tap **Add to Home screen**.
+
+## Running the market? Ask Claude to make changes
+
+Stall names, dates and the layout all live in this project. If you look after it, open the [Claude desktop app](https://claude.ai/download), go to the **Code** tab (any paid Claude plan has it) and ask in plain words. For example:
+
+```
+In https://github.com/Ashley-Pettit/inverloch-market, name site 23 "Bass Coast Honey" and site 24 "Glade Coffee".
+Read the README first. Show me the change before you publish it.
+```
+
+You need permission to change this project on GitHub. If you don't have it, [ask for the change here](https://github.com/Ashley-Pettit/inverloch-market/issues).
+
+---
+
+# The nerdy bit
+
+Everything below is for people who want to know how it works or change it.
 
 ## How it fits together
 
